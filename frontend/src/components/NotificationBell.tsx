@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Bell, CheckCheck, Sparkles, Trash2, X, ExternalLink, Volume2, VolumeX, Music } from 'lucide-react';
-import { api, AppNotification } from '../lib/api';
+import { api, AppNotification, isNotificationForUser } from '../lib/api';
 import { useAuthRole } from '../hooks/useAuthRole';
 import { playDongSound, isSoundEnabled, setSoundEnabled } from '../lib/sound';
 
 export function NotificationBell() {
-  const { role } = useAuthRole();
+  const { role, userId } = useAuthRole();
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [isOpen, setIsOpen] = useState<boolean>(false);
@@ -27,7 +27,7 @@ export function NotificationBell() {
 
   const refreshNotifications = async () => {
     try {
-      const res = await api.getNotifications(effectiveRole);
+      const res = await api.getNotifications(effectiveRole, false, userId);
       setNotifications(res.notifications);
       setUnreadCount(res.unread_count);
     } catch (e) {
@@ -36,32 +36,38 @@ export function NotificationBell() {
   };
 
   useEffect(() => {
+    let toastTimer: ReturnType<typeof setTimeout> | null = null;
+    setNotifications([]);
+    setUnreadCount(0);
+    setLatestToast(null);
     refreshNotifications();
 
-    // Subscribe to in-app & SSE real-time notifications
-    const unsubscribe = api.subscribeNotifications((notif) => {
-      // Filter if targeted to a different role
-      if (
-        notif.recipient_role &&
-        notif.recipient_role !== effectiveRole &&
-        !(effectiveRole === 'admin' && notif.recipient_role === 'supervisor')
-      ) {
-        return;
-      }
+    // Subscribe to user-scoped real-time notifications
+    const unsubscribe = api.subscribeNotifications(
+      (notif) => {
+        // Strict defense-in-depth recipient check
+        if (!isNotificationForUser(notif, userId, effectiveRole)) {
+          return;
+        }
 
-      setNotifications((prev) => [notif, ...prev.filter((n) => n.id !== notif.id)]);
-      setUnreadCount((c) => c + 1);
+        setNotifications((prev) => {
+          if (prev.some((n) => n.id === notif.id)) return prev;
+          setUnreadCount((c) => c + 1);
+          return [notif, ...prev];
+        });
 
-      // Play "Dong" notification sound
-      playDongSound();
+        // Play "Dong" notification sound
+        playDongSound();
 
-      // Trigger floating real-time toast
-      setLatestToast(notif);
-      const timer = setTimeout(() => {
-        setLatestToast(null);
-      }, 5000);
-      return () => clearTimeout(timer);
-    });
+        // Trigger floating real-time toast
+        setLatestToast(notif);
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          setLatestToast(null);
+        }, 5000);
+      },
+      { userId, role: effectiveRole }
+    );
 
     // Close dropdown on click outside
     const handleClickOutside = (e: MouseEvent) => {
@@ -72,13 +78,14 @@ export function NotificationBell() {
     document.addEventListener('mousedown', handleClickOutside);
 
     return () => {
+      if (toastTimer) clearTimeout(toastTimer);
       unsubscribe();
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [effectiveRole]);
+  }, [effectiveRole, userId]);
 
   const handleMarkRead = async (id: string) => {
-    await api.markNotificationRead(id);
+    await api.markNotificationRead(id, userId, effectiveRole);
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
     );
@@ -86,7 +93,7 @@ export function NotificationBell() {
   };
 
   const handleMarkAllRead = async () => {
-    await api.markAllNotificationsRead(effectiveRole);
+    await api.markAllNotificationsRead(effectiveRole, userId);
     setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
     setUnreadCount(0);
   };

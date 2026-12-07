@@ -170,8 +170,8 @@ CREATE TABLE IF NOT EXISTS public.collection_records (
 -- 11. NOTIFICATIONS TABLE
 CREATE TABLE IF NOT EXISTS public.notifications (
   id             TEXT        PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  recipient_id   TEXT        NOT NULL,
-  recipient_role VARCHAR(30) DEFAULT 'citizen',
+  recipient_id   TEXT        NOT NULL CHECK (length(trim(recipient_id)) > 0),
+  recipient_role VARCHAR(30) NOT NULL DEFAULT 'citizen',
   report_id      TEXT,
   title          VARCHAR(150) NOT NULL,
   message        TEXT        NOT NULL,
@@ -217,6 +217,134 @@ GRANT USAGE ON SCHEMA public TO anon, authenticated;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
 GRANT ALL ON ALL ROUTINES IN SCHEMA public TO anon, authenticated;
+
+-- Scoped Notification RPCs: enforce per-user / admin recipient isolation at DB level
+CREATE OR REPLACE FUNCTION public.get_scoped_notifications(
+  p_user_id TEXT,
+  p_role TEXT DEFAULT 'citizen',
+  p_unread_only BOOLEAN DEFAULT FALSE
+)
+RETURNS TABLE (
+  id TEXT,
+  recipient_id TEXT,
+  recipient_role TEXT,
+  report_id TEXT,
+  title TEXT,
+  message TEXT,
+  type TEXT,
+  entity_type TEXT,
+  entity_id TEXT,
+  is_read BOOLEAN,
+  read_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_role TEXT := lower(COALESCE(NULLIF(trim(p_role), ''), 'citizen'));
+  v_user_id TEXT := NULLIF(trim(COALESCE(p_user_id, '')), '');
+BEGIN
+  IF v_role <> 'admin' AND v_user_id IS NULL THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    n.id::text,
+    n.recipient_id::text,
+    n.recipient_role::text,
+    n.report_id::text,
+    n.title::text,
+    n.message::text,
+    n.type::text,
+    n.entity_type::text,
+    n.entity_id::text,
+    n.is_read,
+    n.read_at,
+    n.created_at
+  FROM public.notifications n
+  WHERE n.recipient_role <> 'legacy_unscoped'
+    AND n.recipient_id::text NOT IN ('citizen-01', 'all', 'broadcast', 'legacy-unscoped', '')
+    AND (NOT p_unread_only OR n.is_read = FALSE)
+    AND (
+      (v_role = 'admin' AND (n.recipient_role = 'admin' OR (v_user_id IS NOT NULL AND n.recipient_id::text = v_user_id)))
+      OR
+      (v_role <> 'admin' AND v_user_id IS NOT NULL AND n.recipient_id::text = v_user_id AND n.recipient_role = 'citizen')
+    )
+  ORDER BY n.created_at DESC;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.mark_scoped_notification_read(
+  p_notif_id TEXT,
+  p_user_id TEXT,
+  p_role TEXT DEFAULT 'citizen'
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_role TEXT := lower(COALESCE(NULLIF(trim(p_role), ''), 'citizen'));
+  v_user_id TEXT := NULLIF(trim(COALESCE(p_user_id, '')), '');
+  v_updated INTEGER := 0;
+BEGIN
+  IF v_role <> 'admin' AND v_user_id IS NULL THEN
+    RETURN FALSE;
+  END IF;
+
+  UPDATE public.notifications n
+  SET is_read = TRUE,
+      read_at = COALESCE(n.read_at, NOW())
+  WHERE n.id::text = trim(p_notif_id)
+    AND n.recipient_role <> 'legacy_unscoped'
+    AND (
+      (v_role = 'admin' AND (n.recipient_role = 'admin' OR (v_user_id IS NOT NULL AND n.recipient_id::text = v_user_id)))
+      OR
+      (v_role <> 'admin' AND v_user_id IS NOT NULL AND n.recipient_id::text = v_user_id AND n.recipient_role = 'citizen')
+    );
+
+  GET DIAGNOSTICS v_updated = ROW_COUNT;
+  RETURN v_updated > 0;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.mark_all_scoped_notifications_read(
+  p_user_id TEXT,
+  p_role TEXT DEFAULT 'citizen'
+)
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_role TEXT := lower(COALESCE(NULLIF(trim(p_role), ''), 'citizen'));
+  v_user_id TEXT := NULLIF(trim(COALESCE(p_user_id, '')), '');
+  v_updated INTEGER := 0;
+BEGIN
+  IF v_role <> 'admin' AND v_user_id IS NULL THEN
+    RETURN 0;
+  END IF;
+
+  UPDATE public.notifications n
+  SET is_read = TRUE,
+      read_at = NOW()
+  WHERE n.is_read = FALSE
+    AND n.recipient_role <> 'legacy_unscoped'
+    AND (
+      (v_role = 'admin' AND (n.recipient_role = 'admin' OR (v_user_id IS NOT NULL AND n.recipient_id::text = v_user_id)))
+      OR
+      (v_role <> 'admin' AND v_user_id IS NOT NULL AND n.recipient_id::text = v_user_id AND n.recipient_role = 'citizen')
+    );
+
+  GET DIAGNOSTICS v_updated = ROW_COUNT;
+  RETURN v_updated;
+END;
+$$;
 
 -- ==============================================================================
 -- REALTIME PUBLICATIONS
@@ -517,11 +645,10 @@ INSERT INTO public.waste_reports (
   '[{"id":"aud-4a","timestamp":"2026-11-04T12:25:00Z","action":"Citizen report filed","actor_name":"Fisherman Joseph","actor_role":"citizen"},{"id":"aud-4b","timestamp":"2026-11-04T13:55:00Z","action":"Dispatched to route driver","actor_name":"Supervisor Sunita","actor_role":"supervisor"},{"id":"aud-4c","timestamp":"2026-11-04T15:50:00Z","action":"Proof of collection uploaded","actor_name":"Driver Rajesh M.","actor_role":"driver"},{"id":"aud-4d","timestamp":"2026-11-04T16:35:00Z","action":"Supervisor verified & approved","actor_name":"Supervisor Sunita","actor_role":"supervisor","notes":"Collection formally marked complete in municipal ledger."}]'::jsonb
 ) ON CONFLICT (id) DO NOTHING;
 
--- 7. INITIAL NOTIFICATIONS
+-- 7. INITIAL NOTIFICATIONS (Admin-scoped only; never seed shared citizen notifications)
 INSERT INTO public.notifications (id, recipient_id, recipient_role, report_id, title, message, type, is_read, created_at)
 VALUES
-  ('notif-1', 'citizen-01', 'citizen', 'rep-104', 'Dustbin Cleaned', 'Your reported dustbin at Harbor Promenade has been cleaned.', 'TASK_COMPLETED', false, NOW() - INTERVAL '15 minutes'),
-  ('notif-2', 'driver-01', 'driver', 'rep-102', 'New Pickup Task', 'New pickup task at Grand Boulevard, Metro Pillar 14.', 'TASK_ASSIGNED', false, NOW() - INTERVAL '40 minutes'),
+  ('notif-2', 'admin-01', 'admin', 'rep-102', 'New Pickup Task', 'New pickup task at Grand Boulevard, Metro Pillar 14.', 'TASK_ASSIGNED', false, NOW() - INTERVAL '40 minutes'),
   ('notif-3', 'admin-01', 'admin', 'rep-101', 'New Dustbin Report', 'New dustbin report from Citizen at Plaza West Civic Receptacle.', 'NEW_REPORT', false, NOW() - INTERVAL '65 minutes')
 ON CONFLICT (id) DO NOTHING;
 

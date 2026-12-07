@@ -110,7 +110,34 @@ export const INITIAL_CATEGORIES: WasteCategory[] = [
 ];
 
 const STORAGE_KEY = 'pwm_municipal_reports_v2';
-const NOTIFICATIONS_STORAGE_KEY = 'pwm_notifications_v3';
+const NOTIFICATIONS_STORAGE_KEY = 'pwm_notifications_v4';
+const LEGACY_SHARED_RECIPIENTS = new Set(['citizen-01', 'all', 'broadcast', 'legacy-unscoped', '']);
+
+export function isNotificationForUser(
+  notif: Partial<AppNotification> | null | undefined,
+  userId?: string | null,
+  role?: string | null
+): boolean {
+  if (!notif || !notif.recipient_id) return false;
+  const recipientId = String(notif.recipient_id).trim();
+  if (!recipientId || LEGACY_SHARED_RECIPIENTS.has(recipientId)) {
+    return false;
+  }
+  if (notif.recipient_role === 'legacy_unscoped') {
+    return false;
+  }
+
+  const normalizedRole = (role || 'citizen').toLowerCase();
+  if (normalizedRole === 'admin') {
+    return notif.recipient_role === 'admin' || (Boolean(userId) && recipientId === userId);
+  }
+
+  if (!userId) return false;
+  return (
+    recipientId === userId &&
+    (!notif.recipient_role || notif.recipient_role === 'citizen')
+  );
+}
 
 function loadStoredNotifications(): AppNotification[] {
   try {
@@ -120,42 +147,7 @@ function loadStoredNotifications(): AppNotification[] {
     console.error('Failed reading notifications storage', e);
   }
 
-  const now = new Date();
-  return [
-    {
-      id: 'notif-1',
-      recipient_id: 'citizen-01',
-      recipient_role: 'citizen',
-      report_id: 'rep-104',
-      title: 'Dustbin Cleaned',
-      message: 'Your reported dustbin at Harbor Promenade has been cleaned.',
-      type: 'TASK_COMPLETED',
-      is_read: false,
-      created_at: new Date(now.getTime() - 15 * 60 * 1000).toISOString(),
-    },
-    {
-      id: 'notif-2',
-      recipient_id: 'admin-01',
-      recipient_role: 'admin',
-      report_id: 'rep-102',
-      title: 'New Pickup Task',
-      message: 'New pickup task at Grand Boulevard, Metro Pillar 14.',
-      type: 'TASK_ASSIGNED',
-      is_read: false,
-      created_at: new Date(now.getTime() - 40 * 60 * 1000).toISOString(),
-    },
-    {
-      id: 'notif-3',
-      recipient_id: 'admin-01',
-      recipient_role: 'admin',
-      report_id: 'rep-101',
-      title: 'New Dustbin Report',
-      message: 'New dustbin report from Citizen at Plaza West Civic Receptacle.',
-      type: 'NEW_REPORT',
-      is_read: false,
-      created_at: new Date(now.getTime() - 65 * 60 * 1000).toISOString(),
-    },
-  ];
+  return [];
 }
 
 function saveStoredNotifications(notifs: AppNotification[]) {
@@ -380,11 +372,81 @@ function notifySubscribers(reports: WasteReport[]) {
 }
 
 type NotificationListener = (notification: AppNotification) => void;
-const notificationListeners: Set<NotificationListener> = new Set();
+interface ScopedNotificationSubscriber {
+  listener: NotificationListener;
+  userId?: string;
+  role?: string;
+}
+const notificationListeners: Set<ScopedNotificationSubscriber> = new Set();
 
 // Active realtime channel tracking
 let reportsChannel: any = null;
 let notifsChannel: any = null;
+let notifsChannelScopeKey: string | null = null;
+
+async function resolveReportReporterId(reportId: string, localTarget?: WasteReport): Promise<string | undefined> {
+  if (localTarget?.reporter_id && !LEGACY_SHARED_RECIPIENTS.has(localTarget.reporter_id)) {
+    return localTarget.reporter_id;
+  }
+  try {
+    const { data } = await supabase
+      .from('waste_reports')
+      .select('reporter_id')
+      .eq('id', reportId)
+      .maybeSingle();
+    const remoteReporterId = data?.reporter_id;
+    if (typeof remoteReporterId === 'string' && !LEGACY_SHARED_RECIPIENTS.has(remoteReporterId.trim())) {
+      return remoteReporterId.trim();
+    }
+  } catch {
+    // ignore fallback lookup failure
+  }
+  return undefined;
+}
+
+async function notifyReportStatusRecipients(opts: {
+  reportId: string;
+  reporterId?: string;
+  titleForReporter: string;
+  messageForReporter: string;
+  titleForAdmin: string;
+  messageForAdmin: string;
+  type: AppNotification['type'];
+}) {
+  const {
+    reportId,
+    reporterId,
+    titleForReporter,
+    messageForReporter,
+    titleForAdmin,
+    messageForAdmin,
+    type,
+  } = opts;
+
+  // Notify ONLY the user who created this report (if known and not a legacy placeholder)
+  if (reporterId && !LEGACY_SHARED_RECIPIENTS.has(reporterId.trim())) {
+    await api.dispatchNotification({
+      recipient_id: reporterId.trim(),
+      recipient_role: 'citizen',
+      report_id: reportId,
+      title: titleForReporter,
+      message: messageForReporter,
+      type,
+      is_read: false,
+    });
+  }
+
+  // Always notify Admin(s)
+  await api.dispatchNotification({
+    recipient_id: 'admin-01',
+    recipient_role: 'admin',
+    report_id: reportId,
+    title: titleForAdmin,
+    message: messageForAdmin,
+    type,
+    is_read: false,
+  });
+}
 
 export const api = {
   // Subscribe to real-time report & assignment updates via Supabase
@@ -521,6 +583,7 @@ export const api = {
     description: string;
     photo_url?: string;
     priority?: 'low' | 'medium' | 'high' | 'urgent';
+    reporter_id?: string;
   }): Promise<WasteReport> {
     const wards = await this.getWards();
     const categories = await this.getCategories();
@@ -534,6 +597,7 @@ export const api = {
       ward_name: ward.name,
       category_id: category.id,
       category_name: category.name,
+      reporter_id: payload.reporter_id || undefined,
       latitude: payload.latitude,
       longitude: payload.longitude,
       address_description: payload.address_description,
@@ -563,6 +627,7 @@ export const api = {
         .insert({
           id: newReport.id,
           report_number: newReport.report_number,
+          reporter_id: newReport.reporter_id || null,
           ward_id: newReport.ward_id,
           ward_name: newReport.ward_name,
           category_id: newReport.category_id,
@@ -601,24 +666,14 @@ export const api = {
     saveStoredReports(updated);
     notifySubscribers(updated);
 
-    // Dispatch notifications for Admin and Driver
+    // Notify ONLY Admin(s) when a report is created — never notify other regular users
     await api.dispatchNotification({
       recipient_id: 'admin-01',
       recipient_role: 'admin',
       report_id: newReport.id,
       title: 'New Dustbin Report',
-      message: `New dustbin report from Citizen at ${newReport.address_description}`,
+      message: `New dustbin report at ${newReport.address_description}`,
       type: 'NEW_REPORT',
-      is_read: false,
-    });
-
-    await api.dispatchNotification({
-      recipient_id: 'admin-01',
-      recipient_role: 'admin',
-      report_id: newReport.id,
-      title: 'New Pickup Task',
-      message: `New pickup task at ${newReport.address_description}`,
-      type: 'TASK_ASSIGNED',
       is_read: false,
     });
 
@@ -684,6 +739,18 @@ export const api = {
 
     saveStoredReports(reports);
     notifySubscribers(reports);
+
+    const reporterId = await resolveReportReporterId(reportId, target);
+    await notifyReportStatusRecipients({
+      reportId: target.id,
+      reporterId,
+      titleForReporter: 'Pickup Scheduled',
+      messageForReporter: `A collection crew has been assigned to your report at ${target.address_description}.`,
+      titleForAdmin: 'Pickup Task Assigned',
+      messageForAdmin: `Report ${target.report_number} at ${target.address_description} assigned to ${driverName}.`,
+      type: 'TASK_ASSIGNED',
+    });
+
     return target;
   },
 
@@ -742,6 +809,18 @@ export const api = {
 
     saveStoredReports(reports);
     notifySubscribers(reports);
+
+    const reporterId = await resolveReportReporterId(reportId, target);
+    await notifyReportStatusRecipients({
+      reportId: target.id,
+      reporterId,
+      titleForReporter: 'Collection Proof Uploaded',
+      messageForReporter: `Collection proof was uploaded for your report at ${target.address_description} and awaits verification.`,
+      titleForAdmin: 'Proof Uploaded — Needs Audit',
+      messageForAdmin: `Collection proof submitted for ${target.report_number} at ${target.address_description}.`,
+      type: 'report_update',
+    });
+
     return target;
   },
 
@@ -795,25 +874,16 @@ export const api = {
       console.warn('[Supabase] verifyCollection remote error', e);
     }
 
-    // Dispatch completion notification to Citizen and Admin
-    await api.dispatchNotification({
-      recipient_id: 'citizen-01',
-      recipient_role: 'citizen',
-      report_id: target.id,
-      title: 'Dustbin Cleaned',
-      message: `Your reported dustbin at ${target.address_description} has been cleaned.`,
+    // Dispatch completion notification ONLY to the report creator (if known) and Admin
+    const reporterId = await resolveReportReporterId(reportId, target);
+    await notifyReportStatusRecipients({
+      reportId: target.id,
+      reporterId,
+      titleForReporter: 'Dustbin Cleaned',
+      messageForReporter: `Your reported dustbin at ${target.address_description} has been cleaned.`,
+      titleForAdmin: 'Pickup Task Completed',
+      messageForAdmin: `Dustbin at ${target.address_description} has been cleaned and verified.`,
       type: 'TASK_COMPLETED',
-      is_read: false,
-    });
-
-    await api.dispatchNotification({
-      recipient_id: 'admin-01',
-      recipient_role: 'admin',
-      report_id: target.id,
-      title: 'Pickup Task Completed',
-      message: `Dustbin at ${target.address_description} has been cleaned and verified.`,
-      type: 'TASK_COMPLETED',
-      is_read: false,
     });
 
     saveStoredReports(reports);
@@ -870,6 +940,18 @@ export const api = {
 
     saveStoredReports(reports);
     notifySubscribers(reports);
+
+    const reporterId = await resolveReportReporterId(reportId, target);
+    await notifyReportStatusRecipients({
+      reportId: target.id,
+      reporterId,
+      titleForReporter: 'Collection Proof Rejected',
+      messageForReporter: `Collection proof for ${target.address_description} was rejected and reassigned for cleanup.`,
+      titleForAdmin: 'Proof Rejected — Reassigned',
+      messageForAdmin: `Proof rejected for ${target.report_number} (${reason.trim()}).`,
+      type: 'report_update',
+    });
+
     return target;
   },
 
@@ -927,20 +1009,64 @@ export const api = {
     return fresh;
   },
 
-  // --- Role-Based Notifications with Supabase ---
-  async getNotifications(role?: string, unreadOnly: boolean = false): Promise<{ notifications: AppNotification[]; unread_count: number }> {
+  // --- Role-Based & Recipient-Scoped Notifications with Supabase ---
+  async getNotifications(
+    role?: string,
+    unreadOnly: boolean = false,
+    userId?: string
+  ): Promise<{ notifications: AppNotification[]; unread_count: number }> {
+    const normalizedRole = (role || 'citizen').toLowerCase();
+
+    // Non-admin users MUST have a userId; otherwise return empty (never leak unscoped rows)
+    if (normalizedRole !== 'admin' && !userId) {
+      return { notifications: [], unread_count: 0 };
+    }
+
+    // 1. Prefer database-enforced RPC when available
+    try {
+      const { data: rpcData, error: rpcError } = await supabase.rpc('get_scoped_notifications', {
+        p_user_id: userId || '',
+        p_role: normalizedRole,
+        p_unread_only: unreadOnly,
+      });
+
+      if (!rpcError && Array.isArray(rpcData)) {
+        const scoped = rpcData
+          .map((n: any) => ({
+            id: n.id,
+            recipient_id: n.recipient_id,
+            recipient_role: n.recipient_role,
+            report_id: n.report_id,
+            title: n.title,
+            message: n.message,
+            type: n.type,
+            is_read: Boolean(n.is_read),
+            read_at: n.read_at,
+            created_at: n.created_at,
+          }))
+          .filter((n) => isNotificationForUser(n, userId, normalizedRole));
+        const unreadCount = scoped.filter((n) => !n.is_read).length;
+        return { notifications: scoped, unread_count: unreadCount };
+      }
+    } catch {
+      // RPC not yet deployed on database — fall through to scoped table query
+    }
+
+    // 2. Scoped Supabase table query (strictly filtered by recipient_id for regular users)
     try {
       let query = supabase
         .from('notifications')
         .select('*')
         .order('created_at', { ascending: false });
 
-      if (role) {
-        if (role === 'admin') {
-          query = query.or(`recipient_role.eq.admin,recipient_role.is.null`);
+      if (normalizedRole === 'admin') {
+        if (userId) {
+          query = query.or(`recipient_role.eq.admin,recipient_id.eq.${userId}`);
         } else {
-          query = query.or(`recipient_role.eq.${role},recipient_role.is.null`);
+          query = query.eq('recipient_role', 'admin');
         }
+      } else {
+        query = query.eq('recipient_id', userId as string);
       }
 
       if (unreadOnly) {
@@ -948,31 +1074,31 @@ export const api = {
       }
 
       const { data, error } = await query;
-      if (!error && data && data.length > 0) {
-        const notifs: AppNotification[] = data.map((n: any) => ({
-          id: n.id,
-          recipient_id: n.recipient_id,
-          recipient_role: n.recipient_role,
-          report_id: n.report_id,
-          title: n.title,
-          message: n.message,
-          type: n.type,
-          is_read: Boolean(n.is_read),
-          read_at: n.read_at,
-          created_at: n.created_at,
-        }));
+      if (!error && Array.isArray(data)) {
+        const notifs: AppNotification[] = data
+          .map((n: any) => ({
+            id: n.id,
+            recipient_id: n.recipient_id,
+            recipient_role: n.recipient_role,
+            report_id: n.report_id,
+            title: n.title,
+            message: n.message,
+            type: n.type,
+            is_read: Boolean(n.is_read),
+            read_at: n.read_at,
+            created_at: n.created_at,
+          }))
+          .filter((n) => isNotificationForUser(n, userId, normalizedRole));
         const unreadCount = notifs.filter((n) => !n.is_read).length;
-        saveStoredNotifications(notifs);
         return { notifications: notifs, unread_count: unreadCount };
       }
     } catch (e) {
       console.warn('[Supabase] getNotifications fallback', e);
     }
 
+    // 3. Offline local fallback — still strictly scoped to current userId / role
     const all = loadStoredNotifications();
-    const filtered = role
-      ? all.filter((n) => !n.recipient_role || n.recipient_role === role)
-      : all;
+    const filtered = all.filter((n) => isNotificationForUser(n, userId, normalizedRole));
     const finalNotifs = unreadOnly ? filtered.filter((n) => !n.is_read) : filtered;
     const unreadCount = filtered.filter((n) => !n.is_read).length;
 
@@ -982,38 +1108,81 @@ export const api = {
     };
   },
 
-  async markNotificationRead(id: string): Promise<void> {
+  async markNotificationRead(id: string, userId?: string, role?: string): Promise<void> {
+    const normalizedRole = (role || 'citizen').toLowerCase();
+    if (normalizedRole !== 'admin' && !userId) return;
+
     try {
-      await supabase
-        .from('notifications')
-        .update({ is_read: true, read_at: new Date().toISOString() })
-        .eq('id', id);
+      const { error: rpcError } = await supabase.rpc('mark_scoped_notification_read', {
+        p_notif_id: id,
+        p_user_id: userId || '',
+        p_role: normalizedRole,
+      });
+
+      if (rpcError) {
+        let query = supabase
+          .from('notifications')
+          .update({ is_read: true, read_at: new Date().toISOString() })
+          .eq('id', id);
+
+        if (normalizedRole === 'admin') {
+          if (userId) {
+            query = query.or(`recipient_role.eq.admin,recipient_id.eq.${userId}`);
+          } else {
+            query = query.eq('recipient_role', 'admin');
+          }
+        } else {
+          query = query.eq('recipient_id', userId as string);
+        }
+        await query;
+      }
     } catch (e) {
       console.warn('[Supabase] markNotificationRead error', e);
     }
 
     const all = loadStoredNotifications();
-    const updated = all.map((n) => (n.id === id ? { ...n, is_read: true, read_at: new Date().toISOString() } : n));
+    const updated = all.map((n) =>
+      n.id === id && isNotificationForUser(n, userId, normalizedRole)
+        ? { ...n, is_read: true, read_at: new Date().toISOString() }
+        : n
+    );
     saveStoredNotifications(updated);
   },
 
-  async markAllNotificationsRead(role?: string): Promise<void> {
-    try {
-      let query = supabase
-        .from('notifications')
-        .update({ is_read: true, read_at: new Date().toISOString() });
+  async markAllNotificationsRead(role?: string, userId?: string): Promise<void> {
+    const normalizedRole = (role || 'citizen').toLowerCase();
+    if (normalizedRole !== 'admin' && !userId) return;
 
-      if (role) {
-        query = query.eq('recipient_role', role);
+    try {
+      const { error: rpcError } = await supabase.rpc('mark_all_scoped_notifications_read', {
+        p_user_id: userId || '',
+        p_role: normalizedRole,
+      });
+
+      if (rpcError) {
+        let query = supabase
+          .from('notifications')
+          .update({ is_read: true, read_at: new Date().toISOString() })
+          .eq('is_read', false);
+
+        if (normalizedRole === 'admin') {
+          if (userId) {
+            query = query.or(`recipient_role.eq.admin,recipient_id.eq.${userId}`);
+          } else {
+            query = query.eq('recipient_role', 'admin');
+          }
+        } else {
+          query = query.eq('recipient_id', userId as string);
+        }
+        await query;
       }
-      await query;
     } catch (e) {
       console.warn('[Supabase] markAllNotificationsRead error', e);
     }
 
     const all = loadStoredNotifications();
     const updated = all.map((n) => {
-      if (!role || n.recipient_role === role) {
+      if (isNotificationForUser(n, userId, normalizedRole)) {
         return { ...n, is_read: true, read_at: new Date().toISOString() };
       }
       return n;
@@ -1022,8 +1191,13 @@ export const api = {
   },
 
   async dispatchNotification(notif: Omit<AppNotification, 'id' | 'created_at'>): Promise<AppNotification> {
+    if (!notif.recipient_id || LEGACY_SHARED_RECIPIENTS.has(String(notif.recipient_id).trim())) {
+      throw new Error('Cannot dispatch notification without an explicit recipient_id.');
+    }
+
     const created: AppNotification = {
       ...notif,
+      recipient_role: notif.recipient_role || 'citizen',
       id: `notif-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       created_at: new Date().toISOString(),
     };
@@ -1048,9 +1222,11 @@ export const api = {
     const updated = [created, ...all];
     saveStoredNotifications(updated);
 
-    notificationListeners.forEach((listener) => {
+    notificationListeners.forEach((entry) => {
       try {
-        listener(created);
+        if (isNotificationForUser(created, entry.userId, entry.role)) {
+          entry.listener(created);
+        }
       } catch (e) {
         console.error('Notification listener error', e);
       }
@@ -1059,19 +1235,45 @@ export const api = {
     return created;
   },
 
-  subscribeNotifications(listener: NotificationListener): () => void {
-    notificationListeners.add(listener);
+  subscribeNotifications(
+    listener: NotificationListener,
+    scope?: { userId?: string; role?: string }
+  ): () => void {
+    const entry: ScopedNotificationSubscriber = {
+      listener,
+      userId: scope?.userId,
+      role: (scope?.role || 'citizen').toLowerCase(),
+    };
+    notificationListeners.add(entry);
 
-    if (!notifsChannel) {
+    const scopeKey = `${entry.role}:${entry.userId || ''}`;
+    if (notifsChannel && notifsChannelScopeKey !== scopeKey) {
+      supabase.removeChannel(notifsChannel);
+      notifsChannel = null;
+      notifsChannelScopeKey = null;
+    }
+
+    if (!notifsChannel && (entry.role === 'admin' || entry.userId)) {
       try {
+        const filter =
+          entry.role === 'admin'
+            ? 'recipient_role=eq.admin'
+            : `recipient_id=eq.${entry.userId}`;
+
+        notifsChannelScopeKey = scopeKey;
         notifsChannel = supabase
-          .channel('public:notifications')
+          .channel(`public:notifications:${scopeKey}`)
           .on(
             'postgres_changes',
-            { event: 'INSERT', schema: 'public', table: 'notifications' },
+            { event: 'INSERT', schema: 'public', table: 'notifications', filter },
             (payload) => {
               if (payload.new) {
-                notificationListeners.forEach((fn) => fn(payload.new as AppNotification));
+                const incoming = payload.new as AppNotification;
+                notificationListeners.forEach((sub) => {
+                  if (isNotificationForUser(incoming, sub.userId, sub.role)) {
+                    sub.listener(incoming);
+                  }
+                });
               }
             }
           )
@@ -1082,10 +1284,11 @@ export const api = {
     }
 
     return () => {
-      notificationListeners.delete(listener);
+      notificationListeners.delete(entry);
       if (notificationListeners.size === 0 && notifsChannel) {
         supabase.removeChannel(notifsChannel);
         notifsChannel = null;
+        notifsChannelScopeKey = null;
       }
     };
   },

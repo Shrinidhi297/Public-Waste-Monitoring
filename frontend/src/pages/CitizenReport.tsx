@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useReports } from '../hooks/useReports';
+import { useAuthRole } from '../hooks/useAuthRole';
 import { api } from '../lib/api';
 import { playDongSound } from '../lib/sound';
 import {
@@ -60,6 +61,7 @@ export function CitizenReport() {
   const targetedBinId = searchParams.get('binId');
 
   const { reports, wards, categories, createReport } = useReports();
+  const { userId } = useAuthRole();
 
   // Simple Form State
   const [selectedIssue, setSelectedIssue] = useState<IssueType>('overflowing');
@@ -163,6 +165,7 @@ export function CitizenReport() {
         description: finalDescription,
         photo_url: photoUrl,
         priority: issueConfig.priority,
+        reporter_id: userId,
       });
 
       setDescription('');

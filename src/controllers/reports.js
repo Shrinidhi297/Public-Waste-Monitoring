@@ -729,9 +729,11 @@ export async function updateReportStatus(req, res, next) {
         trimmedReason || `Status changed from ${currentStatus} to ${newStatus}`,
       ]);
 
-      if (report.reporter_id) {
+      if (report.reporter_id && newStatus !== 'resolved') {
         await createNotification(client, {
           recipient_id: report.reporter_id,
+          recipient_role: 'citizen',
+          report_id: report.id,
           title: `Report Status: ${newStatus}`,
           message: `Waste report ${report.report_number || ''} status has been updated to ${newStatus}.`,
           type: 'report_update',
@@ -743,7 +745,7 @@ export async function updateReportStatus(req, res, next) {
       return report;
     });
 
-    // When status becomes resolved/completed, notify USER and ADMIN
+    // Notify ONLY the report creator (if known) and active Admins on status updates
     if (newStatus === 'resolved') {
       try {
         const location = updatedReport.address_description || `Ward ${updatedReport.ward_id}`;
@@ -779,6 +781,26 @@ export async function updateReportStatus(req, res, next) {
         }
       } catch (notifErr) {
         console.warn('Completion notification dispatch failed:', notifErr.message);
+      }
+    } else {
+      try {
+        const location = updatedReport.address_description || `Ward ${updatedReport.ward_id}`;
+        const adminProfiles = await query(
+          "SELECT id, role FROM profiles WHERE (role = 'admin' OR role = 'supervisor') AND is_active = TRUE"
+        );
+        for (const admin of adminProfiles.rows) {
+          await dispatchRoleNotification({
+            recipientId: admin.id,
+            recipientRole: admin.role,
+            reportId: updatedReport.id,
+            title: `Report Status: ${newStatus}`,
+            message: `Report ${updatedReport.report_number || ''} at ${location} updated to ${newStatus}.`,
+            type: 'report_update',
+            isUserCompletion: false,
+          });
+        }
+      } catch (notifErr) {
+        console.warn('Status update notification dispatch failed:', notifErr.message);
       }
     }
 

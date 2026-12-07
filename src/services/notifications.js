@@ -121,14 +121,21 @@ export function sendRealtimeNotification(recipientId, notification) {
   return sent;
 }
 
+const LEGACY_SHARED_RECIPIENTS = new Set(['citizen-01', 'all', 'broadcast', 'legacy-unscoped', '']);
+const ALLOWED_BROADCAST_ROLES = new Set(['admin', 'supervisor', 'driver']);
+
 /**
- * Broadcast real-time SSE notification to all online users with a specific role.
+ * Broadcast real-time SSE notification to all online users with a specific staff role.
+ * Regular users ('citizen') must NEVER receive role-wide broadcasts — only targeted recipientId delivery.
  * @param {string} role
  * @param {Object} notification
  * @returns {number} number of connections dispatched to
  */
 export function broadcastToRole(role, notification) {
   const normalizedRole = (role || '').toLowerCase();
+  if (!ALLOWED_BROADCAST_ROLES.has(normalizedRole)) {
+    return 0;
+  }
   const conns = activeRoleConnections.get(normalizedRole);
   if (!conns || conns.size === 0) return 0;
 
@@ -171,7 +178,7 @@ export async function createNotification(clientOrParams, maybeParams) {
 
   const {
     recipient_id,
-    recipient_role = null,
+    recipient_role = 'citizen',
     report_id = null,
     title,
     message,
@@ -180,9 +187,14 @@ export async function createNotification(clientOrParams, maybeParams) {
     entity_id = null,
   } = params || {};
 
-  if (!recipient_id || !title || !message || !type) {
+  const trimmedRecipientId = typeof recipient_id === 'string' ? recipient_id.trim() : '';
+  if (!trimmedRecipientId || LEGACY_SHARED_RECIPIENTS.has(trimmedRecipientId) || !title || !message || !type) {
     return null;
   }
+
+  const normalizedRole = (typeof recipient_role === 'string' && recipient_role.trim().length > 0)
+    ? recipient_role.trim().toLowerCase()
+    : 'citizen';
 
   if (!VALID_NOTIFICATION_TYPES.includes(type)) {
     return null;
@@ -209,8 +221,8 @@ export async function createNotification(clientOrParams, maybeParams) {
 
   try {
     const result = await db(sql, [
-      recipient_id,
-      recipient_role,
+      trimmedRecipientId,
+      normalizedRole,
       linkedReportId,
       cleanTitle,
       cleanMessage,

@@ -7,6 +7,7 @@ interface AuthRoleContextType {
   setRole: (role: UserRole) => void;
   activeWardId: string;
   setActiveWardId: (wardId: string) => void;
+  userId: string;
   userName: string;
   userEmail?: string;
   isAuthenticated: boolean;
@@ -16,6 +17,25 @@ interface AuthRoleContextType {
   loginAs: (role: UserRole, wardId?: string) => void;
   logout: () => Promise<void>;
   getToken: () => Promise<string | null>;
+}
+
+const GUEST_ID_STORAGE_KEY = 'pwm_guest_user_id';
+
+function getOrCreateGuestUserId(): string {
+  try {
+    const existing = localStorage.getItem(GUEST_ID_STORAGE_KEY);
+    if (existing && existing.trim().length > 0) {
+      return existing;
+    }
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `guest_${crypto.randomUUID()}`
+        : `guest_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    localStorage.setItem(GUEST_ID_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return 'guest_session';
+  }
 }
 
 const AuthRoleContext = createContext<AuthRoleContextType | undefined>(undefined);
@@ -127,6 +147,8 @@ export function AuthRoleProvider({ children }: { children: React.ReactNode }) {
     return 'Citizen';
   };
 
+  const userId = isSignedIn && user?.id ? user.id : getOrCreateGuestUserId();
+
   return (
     <AuthRoleContext.Provider
       value={{
@@ -134,6 +156,7 @@ export function AuthRoleProvider({ children }: { children: React.ReactNode }) {
         setRole,
         activeWardId,
         setActiveWardId,
+        userId,
         userName: getUserName(),
         userEmail: user?.primaryEmailAddress?.emailAddress,
         isAuthenticated: Boolean(isSignedIn),

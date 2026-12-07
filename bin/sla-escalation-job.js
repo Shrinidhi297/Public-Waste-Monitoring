@@ -86,6 +86,8 @@ export async function runSlaEscalationJob(options = {}) {
             { query: queryFn },
             {
               recipient_id: recipientId,
+              recipient_role: 'admin',
+              report_id: report.id,
               title: `SLA Escalation: ${report.report_number}`,
               message: `Report ${report.report_number} in ward "${report.ward_name || report.ward_id}" has exceeded its SLA resolution deadline. Immediate action is required.`,
               type: 'system',
