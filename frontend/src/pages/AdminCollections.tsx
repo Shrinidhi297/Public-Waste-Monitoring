@@ -79,14 +79,14 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
   };
 
   return (
-    <div className={embedded ? "space-y-6 pointer-events-auto" : "relative z-10 min-h-screen pt-24 sm:pt-28 pb-16 px-4 sm:px-6 max-w-7xl mx-auto space-y-6 pointer-events-auto"}>
+    <div className={embedded ? "space-y-6 pointer-events-auto" : "relative z-10 min-h-screen min-h-[100dvh] pt-20 xs:pt-24 sm:pt-28 pb-[max(4rem,calc(env(safe-area-inset-bottom)+2rem))] px-3.5 xs:px-4 sm:px-6 max-w-7xl 3xl:max-w-[1440px] mx-auto space-y-6 pointer-events-auto"}>
       {/* Toast feedback */}
       {toastMessage && (
         <div
           role="status"
-          className="fixed bottom-6 right-4 sm:right-8 z-50 p-4 rounded-2xl glass-panel text-ink shadow-2xl border border-state-proof/40 bg-panel/95 flex items-center gap-2 text-xs font-semibold animate-in fade-in slide-in-from-bottom-4 pointer-events-auto"
+          className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-3 right-3 sm:left-auto sm:right-8 sm:max-w-md z-50 p-4 rounded-2xl glass-panel text-ink shadow-2xl border border-state-proof/40 bg-panel/95 flex items-center gap-2 text-xs font-semibold animate-in fade-in slide-in-from-bottom-4 pointer-events-auto"
         >
-          <CheckCircle2 className="w-4 h-4 text-state-proof" />
+          <CheckCircle2 className="w-4 h-4 text-state-proof shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}
@@ -94,11 +94,11 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
       {/* Ward Isolation Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl glass-panel">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-state-assigned/15 text-state-assigned">
+          <div className="p-2.5 rounded-lg bg-state-assigned/15 text-state-assigned shrink-0">
             <Truck className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="font-headline font-extrabold text-xl text-ink">
+            <h1 className="font-headline font-extrabold text-lg sm:text-xl text-ink">
               Collection operations
             </h1>
             <p className="text-xs text-muted">
@@ -107,19 +107,19 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
           </div>
         </div>
 
-        <div className="flex items-center gap-3 text-xs">
-          <div className="p-2 px-3 rounded-full border border-line bg-glass text-center">
+        <div className="flex items-center gap-2 sm:gap-3 text-xs">
+          <div className="p-2 px-3 rounded-full border border-line bg-glass text-center flex-1 sm:flex-initial">
             <span className="block font-mono font-bold text-ink text-sm">{assignedStops.length}</span>
             <span className="text-[11px] text-muted">Pending stops</span>
           </div>
-          <div className="p-2 px-3 rounded-full border border-line bg-glass text-center">
+          <div className="p-2 px-3 rounded-full border border-line bg-glass text-center flex-1 sm:flex-initial">
             <span className="block font-mono font-bold text-state-proof text-sm">{completedStops.length}</span>
             <span className="text-[11px] text-muted">Submitted today</span>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
         {/* Left Column: Assigned Stops List (5 cols) */}
         <div className="lg:col-span-5 space-y-4">
           <h2 className="font-headline font-bold text-lg text-ink">
@@ -176,8 +176,8 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
         {/* Right Column: Stop Detail & Photo Proof Upload (7 cols) */}
         <div className="lg:col-span-7">
           {selectedReport ? (
-            <div className="p-6 rounded-panel glass-panel space-y-5">
-              <div className="flex items-center justify-between border-b border-line pb-4">
+            <div className="p-4 sm:p-6 rounded-panel glass-panel space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">
                 <div>
                   <span className="font-mono text-xs text-muted">Current stop</span>
                   <h3 className="font-headline font-bold text-xl text-ink">
@@ -200,7 +200,7 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-ink flex items-center gap-1">
                       <Camera className="w-3.5 h-3.5 text-state-proof" />
                       <span>Collection proof photo</span>

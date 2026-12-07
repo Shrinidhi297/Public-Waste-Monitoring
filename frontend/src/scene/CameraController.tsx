@@ -8,7 +8,7 @@ interface CameraControllerProps {
 }
 
 export function CameraController({ reducedMotion }: CameraControllerProps) {
-  const { camera } = useThree();
+  const { camera, size } = useThree();
   const location = useLocation();
   const isMainPage = location.pathname === '/';
 
@@ -39,8 +39,9 @@ export function CameraController({ reducedMotion }: CameraControllerProps) {
   const currentLookAt = useRef<THREE.Vector3>(new THREE.Vector3(1.8, 0.4, 0));
 
   useFrame(() => {
-    const isMobile = window.innerWidth < 768;
-    const isTablet = window.innerWidth >= 768 && window.innerWidth < 1024;
+    const isMobile = size.width < 768;
+    const isTablet = size.width >= 768 && size.width < 1024;
+    const aspect = size.width / Math.max(1, size.height);
     // Camera position follows page scroll with stable perspective, no mouse parallax jitter
     const progress = isMainPage ? scrollRef.current : 0;
 
@@ -48,9 +49,9 @@ export function CameraController({ reducedMotion }: CameraControllerProps) {
     const targetLookAtX = isMobile ? 0 : isTablet ? 0.8 : 1.8;
     const targetLookAt = new THREE.Vector3(targetLookAtX, 0.4, 0);
 
-    // Stable orbit based strictly on scroll
+    // Stable orbit based strictly on scroll, adapting radius for narrow phones & portrait iPads
     const angle = 0.75 + progress * Math.PI * 1.15;
-    const radius = isMobile ? 18.5 : 16.5;
+    const radius = aspect < 0.7 ? 21.5 : isMobile ? 18.5 : isTablet ? 17.5 : 16.5;
     const height = 11.2 - progress * 4.2;
 
     const targetX = targetLookAtX + Math.cos(angle) * radius;

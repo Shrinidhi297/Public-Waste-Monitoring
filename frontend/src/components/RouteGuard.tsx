@@ -13,7 +13,7 @@ export function RouteGuard({ allowedRoles, children }: RouteGuardProps) {
 
   if (!isLoaded) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-muted text-xs">
+      <div className="min-h-screen min-h-[100dvh] flex items-center justify-center text-muted text-xs">
         Verifying authorization...
       </div>
     );
@@ -22,8 +22,8 @@ export function RouteGuard({ allowedRoles, children }: RouteGuardProps) {
   // Admins possess universal access across all operational routes
   if (role !== 'admin' && !allowedRoles.includes(role)) {
     return (
-      <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center pt-24 sm:pt-28 pb-16 p-4 sm:p-6 relative z-10 pointer-events-auto">
-        <div className="max-w-md w-full p-8 rounded-panel border border-line glass-panel space-y-4">
+      <div className="min-h-[calc(100dvh-4rem)] flex items-center justify-center pt-20 xs:pt-24 sm:pt-28 pb-[max(4rem,calc(env(safe-area-inset-bottom)+2rem))] p-4 sm:p-6 relative z-10 pointer-events-auto">
+        <div className="max-w-md w-full p-6 sm:p-8 rounded-panel border border-line glass-panel space-y-4">
           <div className="w-10 h-10 rounded-full bg-accent/15 flex items-center justify-center text-accent mb-2">
             <span className="font-headline font-bold text-lg">!</span>
           </div>

@@ -75,11 +75,11 @@ export function Landing({ onStageChange }: LandingProps) {
   ];
 
   return (
-    <div className="relative z-10 min-h-screen pt-24 sm:pt-28 pb-36 px-4 sm:px-8 lg:px-14 pointer-events-none">
+    <div className="relative z-10 min-h-screen min-h-[100dvh] pt-20 xs:pt-24 sm:pt-28 pb-32 sm:pb-36 px-4 sm:px-8 lg:px-14 3xl:px-20 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pointer-events-none">
       {/* Left Column: 38rem wide text column with macro spatial rhythm */}
-      <div className="w-full max-w-[38rem] space-y-16">
+      <div className="w-full max-w-[38rem] 3xl:max-w-[44rem] space-y-12 sm:space-y-16">
         {/* HERO SECTION */}
-        <section className="space-y-7">
+        <section className="space-y-6 sm:space-y-7">
           {/* Eyebrow badge */}
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.1] text-[10px] uppercase tracking-eyebrow font-semibold text-accent pointer-events-auto shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)]">
             <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
@@ -88,14 +88,14 @@ export function Landing({ onStageChange }: LandingProps) {
 
           {/* Interactive Hint Pill with Pulsing Dot */}
           <div className="block">
-            <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full glass-panel text-xs font-medium text-ink pointer-events-auto border border-white/[0.1] shadow-lg">
-              <span className="w-2 h-2 rounded-full bg-accent animate-ping" />
+            <div className="inline-flex items-center gap-2.5 px-3.5 sm:px-4 py-2 rounded-full glass-panel text-[11px] sm:text-xs font-medium text-ink pointer-events-auto border border-white/[0.1] shadow-lg max-w-full">
+              <span className="w-2 h-2 rounded-full bg-accent animate-ping shrink-0" />
               <span>Tap a bin, truck or the depot on the board</span>
             </div>
           </div>
 
           {/* Hero Headline */}
-          <h1 className="hero-headline-rise font-headline font-bold text-3xl sm:text-4xl lg:text-5xl text-ink tracking-headline leading-[1.12] pointer-events-auto">
+          <h1 className="hero-headline-rise font-headline font-bold text-[1.75rem] xs:text-3xl sm:text-4xl lg:text-5xl 3xl:text-[3.25rem] text-ink tracking-headline leading-[1.12] pointer-events-auto">
             Every bin picked up.{' '}
             <span className="text-accent underline decoration-accent/30 decoration-wavy decoration-2 underline-offset-8">
               Every pickup proven.
@@ -189,7 +189,7 @@ export function Landing({ onStageChange }: LandingProps) {
                   <div className={`p-4 rounded-[calc(1.75rem-0.375rem)] transition-all duration-300 ${
                     isSelected ? 'bg-glass shadow-[inset_0_1px_1px_rgba(255,255,255,0.15)]' : 'bg-transparent'
                   }`}>
-                    <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <div className="flex items-center gap-2.5">
                         <div
                           className="w-7 h-7 rounded-lg flex items-center justify-center text-ink shadow-sm"
@@ -233,7 +233,7 @@ export function Landing({ onStageChange }: LandingProps) {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pointer-events-auto">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pointer-events-auto">
             {/* Bento Card 1: Citizens */}
             <div
               onClick={() => handleNavigate('/report')}

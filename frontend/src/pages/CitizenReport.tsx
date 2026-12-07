@@ -218,12 +218,12 @@ export function CitizenReport() {
   };
 
   return (
-    <div className="relative z-10 min-h-screen pt-24 sm:pt-28 pb-16 px-4 sm:px-6 max-w-7xl mx-auto pointer-events-auto">
+    <div className="relative z-10 min-h-screen min-h-[100dvh] pt-20 xs:pt-24 sm:pt-28 pb-[max(4rem,calc(env(safe-area-inset-bottom)+2rem))] px-3.5 xs:px-4 sm:px-6 max-w-7xl 3xl:max-w-[1440px] mx-auto pointer-events-auto">
       {/* Toast Notification */}
       {toastMessage && (
         <div
           role="status"
-          className="fixed bottom-6 right-4 sm:right-8 z-50 p-4 rounded-2xl glass-panel text-ink shadow-2xl border border-accent/40 bg-panel/95 flex items-center gap-2 text-xs font-semibold animate-in fade-in slide-in-from-bottom-4 pointer-events-auto"
+          className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-3 right-3 sm:left-auto sm:right-8 sm:max-w-md z-50 p-4 rounded-2xl glass-panel text-ink shadow-2xl border border-accent/40 bg-panel/95 flex items-center gap-2 text-xs font-semibold animate-in fade-in slide-in-from-bottom-4 pointer-events-auto"
         >
           <CheckCircle2 className="w-4 h-4 text-accent shrink-0" />
           <span>{toastMessage}</span>
@@ -244,12 +244,12 @@ export function CitizenReport() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
         {/* Left Column: Simplified 3-Step Reporting Form (7 cols) */}
         <div className="lg:col-span-7">
           <form
             onSubmit={handleSubmit}
-            className="p-6 sm:p-7 rounded-3xl glass-panel border border-line shadow-xl bg-panel/90 space-y-6"
+            className="p-4 xs:p-5 sm:p-7 rounded-2xl sm:rounded-3xl glass-panel border border-line shadow-xl bg-panel/90 space-y-5 sm:space-y-6"
           >
             {/* Step 1: Issue Type */}
             <div className="space-y-3">
@@ -287,7 +287,7 @@ export function CitizenReport() {
 
             {/* Step 2: Location */}
             <div className="space-y-3 pt-2 border-t border-line/60">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label htmlFor="addressInput" className="text-xs font-bold uppercase tracking-wider text-muted">
                   Step 2: Where is the dustbin?
                 </label>
@@ -295,7 +295,7 @@ export function CitizenReport() {
                   type="button"
                   onClick={handleDetectLocation}
                   disabled={locating}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-accent/20 hover:bg-accent/30 text-accent border border-accent/40 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-full text-xs font-bold bg-accent/20 hover:bg-accent/30 text-accent border border-accent/40 transition-colors cursor-pointer"
                 >
                   {locating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Navigation className="w-3.5 h-3.5" />}
                   <span>Detect My Location</span>
@@ -358,9 +358,9 @@ export function CitizenReport() {
 
               {/* Sample Photo selector */}
               <div>
-                <div className="flex items-center justify-between mb-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <span className="text-[11px] text-muted font-medium">Quick sample or upload your own:</span>
-                  <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline cursor-pointer">
+                  <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline cursor-pointer py-1">
                     <Upload className="w-3 h-3" />
                     <span>{uploadingPhoto ? 'Uploading to Supabase...' : 'Upload device photo'}</span>
                     <input
@@ -378,7 +378,7 @@ export function CitizenReport() {
                       type="button"
                       key={idx}
                       onClick={() => setPhotoUrl(photo.url)}
-                      className={`text-xs px-3 py-1.5 rounded-xl border transition-all cursor-pointer ${
+                      className={`text-xs px-3 py-2 sm:py-1.5 rounded-xl border transition-all cursor-pointer ${
                         photoUrl === photo.url
                           ? 'border-accent bg-accent/20 text-accent font-bold'
                           : 'border-line bg-glass text-muted hover:text-ink'
@@ -416,7 +416,7 @@ export function CitizenReport() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-3.5 px-6 rounded-2xl font-headline font-bold text-sm bg-accent hover:bg-accent/90 text-bg shadow-lg hover:shadow-[0_0_25px_rgba(20,184,138,0.4)] transition-all cursor-pointer flex items-center justify-center gap-2"
+              className="w-full py-3.5 min-h-[48px] px-6 rounded-2xl font-headline font-bold text-sm bg-accent hover:bg-accent/90 text-bg shadow-lg hover:shadow-[0_0_25px_rgba(20,184,138,0.4)] transition-all cursor-pointer flex items-center justify-center gap-2"
             >
               {submitting ? (
                 <>

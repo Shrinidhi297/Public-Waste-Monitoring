@@ -86,7 +86,7 @@ export function App() {
                   }}
                 >
                   <ScrollResetOnNavigate />
-                  <div className="relative min-h-screen bg-bg text-ink font-body selection:bg-accent selection:text-ink">
+                  <div className="relative min-h-screen min-h-[100dvh] bg-bg text-ink font-body selection:bg-accent selection:text-ink">
                     {/* Persistent 3D Hero City Canvas behind all pages */}
                     <CityScene forcedState={forcedState} />
 

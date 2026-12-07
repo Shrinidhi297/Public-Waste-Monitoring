@@ -33,6 +33,13 @@ function checkWebGLSupport(): boolean {
   }
 }
 
+function getResponsiveCityOffsetX(width: number): number {
+  if (width < 768) return 0;
+  if (width < 1024) return 2.8;
+  if (width >= 1920) return 6.0;
+  return 5.6;
+}
+
 export function CityScene({ forcedState = null }: CitySceneProps) {
   const location = useLocation();
   const isLandingPage = location.pathname === '/';
@@ -42,16 +49,21 @@ export function CityScene({ forcedState = null }: CitySceneProps) {
   const { closeCard, getLiveCounts, totalActiveBins } = useBoardInteraction();
   const liveCounts = getLiveCounts(forcedState);
 
+  const [isMobileDevice, setIsMobileDevice] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
   const [cityOffsetX, setCityOffsetX] = useState<number>(() => {
     if (typeof window === 'undefined') return 0;
-    return window.innerWidth < 768 ? 0 : window.innerWidth < 1024 ? 2.8 : 5.6;
+    return getResponsiveCityOffsetX(window.innerWidth);
   });
 
   useEffect(() => {
     setHasWebGL(checkWebGLSupport());
 
     const handleResize = () => {
-      setCityOffsetX(window.innerWidth < 768 ? 0 : window.innerWidth < 1024 ? 2.8 : 5.6);
+      setIsMobileDevice(window.innerWidth < 768);
+      setCityOffsetX(getResponsiveCityOffsetX(window.innerWidth));
     };
 
     const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -82,7 +94,7 @@ export function CityScene({ forcedState = null }: CitySceneProps) {
       >
         <Canvas
           aria-label="3D control board of municipal waste collection ward, bins, trucks and central depot. Objects are interactive."
-          dpr={[1, 2]} // Cap pixel ratio at 2
+          dpr={isMobileDevice ? [1, 1.5] : [1, 2]} // Cap pixel ratio for mobile battery & crisp TV/desktop
           shadows={{ type: THREE.PCFSoftShadowMap }}
           camera={{ position: [14, 11, 14], fov: 38 }}
           gl={{
@@ -112,8 +124,8 @@ export function CityScene({ forcedState = null }: CitySceneProps) {
               castShadow
               position={[16 + cityOffsetX, 22, 12]}
               intensity={1.3}
-              shadow-mapSize-width={1024}
-              shadow-mapSize-height={1024}
+              shadow-mapSize-width={isMobileDevice ? 512 : 1024}
+              shadow-mapSize-height={isMobileDevice ? 512 : 1024}
               shadow-camera-near={1}
               shadow-camera-far={45}
               shadow-camera-left={-12}

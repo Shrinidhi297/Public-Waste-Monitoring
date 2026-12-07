@@ -98,14 +98,14 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
   };
 
   return (
-    <div className={embedded ? "space-y-6 pointer-events-auto" : "relative z-10 min-h-screen pt-24 sm:pt-28 pb-16 px-4 sm:px-6 max-w-7xl mx-auto space-y-6 pointer-events-auto"}>
+    <div className={embedded ? "space-y-6 pointer-events-auto" : "relative z-10 min-h-screen min-h-[100dvh] pt-20 xs:pt-24 sm:pt-28 pb-[max(4rem,calc(env(safe-area-inset-bottom)+2rem))] px-3.5 xs:px-4 sm:px-6 max-w-7xl 3xl:max-w-[1440px] mx-auto space-y-6 pointer-events-auto"}>
       {/* Toast Feedback */}
       {toastMessage && (
         <div
           role="status"
-          className="fixed bottom-6 right-4 sm:right-8 z-50 p-4 rounded-2xl glass-panel text-ink shadow-2xl border border-state-proof/40 bg-panel/95 flex items-center gap-2 text-xs font-semibold animate-in fade-in slide-in-from-bottom-4 pointer-events-auto"
+          className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-3 right-3 sm:left-auto sm:right-8 sm:max-w-md z-50 p-4 rounded-2xl glass-panel text-ink shadow-2xl border border-state-proof/40 bg-panel/95 flex items-center gap-2 text-xs font-semibold animate-in fade-in slide-in-from-bottom-4 pointer-events-auto"
         >
-          <CheckCircle2 className="w-4 h-4 text-state-proof" />
+          <CheckCircle2 className="w-4 h-4 text-state-proof shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}
@@ -113,11 +113,11 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
       {/* Ward Isolation Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl glass-panel">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-accent/15 text-accent">
+          <div className="p-2.5 rounded-lg bg-accent/15 text-accent shrink-0">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="font-headline font-extrabold text-xl text-ink">
+            <h1 className="font-headline font-extrabold text-lg sm:text-xl text-ink">
               Collection verification
             </h1>
             <p className="text-xs text-muted">
@@ -126,23 +126,23 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
-          <div className="p-2 px-3.5 rounded-full border border-line bg-glass text-center">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="p-2 px-3 sm:px-3.5 rounded-full border border-line bg-glass text-center flex-1 sm:flex-initial">
             <span className="block font-mono font-bold text-state-reported text-sm">{reportedQueue.length}</span>
-            <span className="text-[11px] text-muted">To assign</span>
+            <span className="text-[11px] text-muted whitespace-nowrap">To assign</span>
           </div>
-          <div className="p-2 px-3.5 rounded-full border border-line bg-glass text-center">
+          <div className="p-2 px-3 sm:px-3.5 rounded-full border border-line bg-glass text-center flex-1 sm:flex-initial">
             <span className="block font-mono font-bold text-state-proof text-sm">{proofQueue.length}</span>
-            <span className="text-[11px] text-muted">Needs verification</span>
+            <span className="text-[11px] text-muted whitespace-nowrap">Needs verification</span>
           </div>
-          <div className="p-2 px-3.5 rounded-full border border-line bg-glass text-center">
+          <div className="p-2 px-3 sm:px-3.5 rounded-full border border-line bg-glass text-center flex-1 sm:flex-initial">
             <span className="block font-mono font-bold text-state-verified text-sm">{verifiedQueue.length}</span>
-            <span className="text-[11px] text-muted">Verified</span>
+            <span className="text-[11px] text-muted whitespace-nowrap">Verified</span>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
         {/* Left Column: Ward Queue Grouped by Stage (5 cols) */}
         <div className="lg:col-span-5 space-y-5">
           <h2 className="font-headline font-bold text-lg text-ink">
@@ -276,16 +276,16 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
         {/* Right Column: Verification Screen with Side-by-Side Photos & Actions (7 cols) */}
         <div className="lg:col-span-7">
           {selectedReport ? (
-            <div className="p-6 rounded-panel glass-panel space-y-6">
-              <div className="flex items-start justify-between border-b border-line pb-4">
+            <div className="p-4 sm:p-6 rounded-panel glass-panel space-y-6">
+              <div className="flex flex-col xs:flex-row xs:items-start justify-between gap-3 border-b border-line pb-4">
                 <div>
                   <span className="font-mono text-xs text-muted">Verification inspection</span>
-                  <h3 className="font-headline font-bold text-2xl text-ink">
+                  <h3 className="font-headline font-bold text-xl sm:text-2xl text-ink">
                     {selectedReport.report_number}
                   </h3>
                   <p className="text-xs text-muted mt-0.5">{selectedReport.address_description}</p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <StateChip state={selectedReport.ui_state} />
                   <button
                     type="button"
@@ -364,7 +364,7 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
               {/* Case 2: Proof Uploaded -> Can Verify or Reject */}
               {selectedReport.ui_state === 'Proof uploaded' && (
                 <div className="space-y-3 pt-2">
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
                     <InteractiveHoverButton
                       type="button"
                       onClick={handleVerify}

@@ -7,7 +7,7 @@ export function CityPosterFallback() {
     <div
       role="img"
       aria-label="Static isometric poster of the municipal ward platform"
-      className="fixed inset-0 z-0 pointer-events-none flex items-center justify-end pr-12 overflow-hidden opacity-40"
+      className="fixed inset-0 z-0 pointer-events-none flex items-center justify-center md:justify-end pr-0 md:pr-12 overflow-hidden opacity-40"
     >
       <svg
         width="800"
@@ -15,7 +15,7 @@ export function CityPosterFallback() {
         viewBox="0 0 800 600"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="w-full max-w-2xl transform translate-x-12 translate-y-8"
+        className="w-full max-w-2xl transform md:translate-x-12 translate-y-8"
       >
         <ellipse cx="400" cy="380" rx="360" ry="180" fill={theme === 'dark' ? '#14303a' : '#c6d4d8'} />
         <ellipse cx="400" cy="380" rx="270" ry="135" stroke={theme === 'dark' ? '#0d2028' : '#9db1b7'} strokeWidth="24" fill="none" />

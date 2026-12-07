@@ -71,6 +71,26 @@
   }
 }
 
+html {
+  font-size: 16px;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+/* Large displays / Smart TVs / 4K monitors: comfortable 10-foot viewing scale */
+@media (min-width: 1920px) {
+  html {
+    font-size: 17px;
+  }
+}
+
+@media (min-width: 2560px) {
+  html {
+    font-size: 19px;
+  }
+}
+
 html, body {
   background-color: var(--bg);
   color: var(--ink);
@@ -79,8 +99,38 @@ html, body {
   margin: 0;
   padding: 0;
   min-height: 100vh;
+  min-height: 100dvh;
   transition: background-color 0.35s cubic-bezier(0.32, 0.72, 0, 1), color 0.35s cubic-bezier(0.32, 0.72, 0, 1);
   overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Prevent iOS Safari / Android Chrome auto-zoom on form focus (<16px inputs) */
+@media (max-width: 767px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
+/* Snappy touch interactions across iPhone, iPad, Android */
+button,
+a,
+[role="button"],
+input,
+select,
+textarea,
+label {
+  touch-action: manipulation;
+}
+
+/* Prevent sticky hover lift on touch-only screens */
+@media (hover: none) {
+  .glass-card:hover {
+    transform: none;
+    border-color: var(--line);
+  }
 }
 
 /* High-End Visual Design: Double-Bezel (Doppelrand) Architecture */

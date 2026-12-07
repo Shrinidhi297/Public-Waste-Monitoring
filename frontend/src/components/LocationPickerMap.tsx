@@ -180,13 +180,13 @@ export function LocationPickerMap({
       data-lenis-prevent
     >
       {/* Leaflet Map DOM Container */}
-      <div ref={mapContainerRef} className="w-full h-56 sm:h-64 z-0" />
+      <div ref={mapContainerRef} className="w-full h-56 sm:h-64 lg:h-72 3xl:h-80 z-0" />
 
       {/* Map Header Floating Overlay */}
-      <div className="absolute top-2.5 left-2.5 right-2.5 z-10 flex items-center justify-between pointer-events-none">
+      <div className="absolute top-2.5 left-2.5 right-2.5 z-10 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">
         <div className="px-2.5 py-1 rounded-full bg-[#06140f]/85 backdrop-blur-md border border-line text-[11px] font-mono text-ink flex items-center gap-1.5 shadow-md pointer-events-auto">
-          <GoogleMapsIcon className="w-3.5 h-3.5" />
-          <span>Realtime Civic Map</span>
+          <GoogleMapsIcon className="w-3.5 h-3.5 shrink-0" />
+          <span className="hidden xs:inline">Realtime Civic Map</span>
           <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
         </div>
 
@@ -220,17 +220,17 @@ export function LocationPickerMap({
       </div>
 
       {/* Floating Interactive Instructions footer */}
-      <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 flex items-center justify-between pointer-events-none">
-        <div className="px-2.5 py-1 rounded-md bg-[#06140f]/80 backdrop-blur-md border border-line/60 text-[10px] text-muted pointer-events-auto">
+      <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 flex items-end justify-between gap-2 pointer-events-none">
+        <div className="px-2.5 py-1 rounded-md bg-[#06140f]/80 backdrop-blur-md border border-line/60 text-[10px] text-muted pointer-events-auto max-w-[70%] sm:max-w-none">
           Tap anywhere or drag pin to fine-tune location
         </div>
 
         {/* Custom Zoom Buttons */}
-        <div className="flex items-center gap-1 pointer-events-auto">
+        <div className="flex items-center gap-1 pointer-events-auto shrink-0">
           <button
             type="button"
             onClick={() => mapInstanceRef.current?.zoomIn()}
-            className="w-7 h-7 rounded-md bg-[#06140f]/85 hover:bg-[#06140f] border border-line text-ink flex items-center justify-center transition-colors shadow-md"
+            className="w-9 h-9 sm:w-7 sm:h-7 rounded-md bg-[#06140f]/85 hover:bg-[#06140f] border border-line text-ink flex items-center justify-center transition-colors shadow-md"
             title="Zoom in"
           >
             <ZoomIn className="w-3.5 h-3.5" />
@@ -238,7 +238,7 @@ export function LocationPickerMap({
           <button
             type="button"
             onClick={() => mapInstanceRef.current?.zoomOut()}
-            className="w-7 h-7 rounded-md bg-[#06140f]/85 hover:bg-[#06140f] border border-line text-ink flex items-center justify-center transition-colors shadow-md"
+            className="w-9 h-9 sm:w-7 sm:h-7 rounded-md bg-[#06140f]/85 hover:bg-[#06140f] border border-line text-ink flex items-center justify-center transition-colors shadow-md"
             title="Zoom out"
           >
             <ZoomOut className="w-3.5 h-3.5" />

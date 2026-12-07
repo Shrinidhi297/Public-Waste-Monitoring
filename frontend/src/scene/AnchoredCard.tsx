@@ -30,6 +30,18 @@ export function AnchoredCard() {
   const { reports, verifyCollection } = useReports();
   const [verifyingAll, setVerifyingAll] = useState(false);
   const [verificationFeedback, setVerificationFeedback] = useState<string | null>(null);
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    height: typeof window !== 'undefined' ? window.innerHeight : 800,
+  }));
+
+  useEffect(() => {
+    const onResize = () => {
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   // Pending reports awaiting supervisor verification
   const pendingProofReports = reports.filter((r) => r.ui_state === 'Proof uploaded');
@@ -60,16 +72,16 @@ export function AnchoredCard() {
 
   if (!selectedTarget || location.pathname !== '/') return null;
 
-  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+  const isMobile = viewport.width < 768;
 
-  // Clamp screen coordinates inside the viewport on desktop
-  const cardWidth = 320;
-  const cardHeight = 280;
+  // Clamp screen coordinates inside the viewport on tablet, desktop, and TV
+  const cardWidth = Math.min(320, viewport.width - 32);
+  const cardHeight = 290;
   const left = screenCoords
-    ? Math.min(Math.max(20, screenCoords.x - cardWidth / 2), window.innerWidth - cardWidth - 20)
+    ? Math.min(Math.max(16, screenCoords.x - cardWidth / 2), viewport.width - cardWidth - 16)
     : 20;
   const top = screenCoords
-    ? Math.min(Math.max(80, screenCoords.y - cardHeight - 16), window.innerHeight - cardHeight - 20)
+    ? Math.min(Math.max(84, screenCoords.y - cardHeight - 16), Math.max(84, viewport.height - cardHeight - 20))
     : 100;
 
   return (
@@ -79,8 +91,8 @@ export function AnchoredCard() {
       aria-label={`${selectedTarget.title} details`}
       className={
         isMobile
-          ? 'fixed bottom-0 left-0 right-0 z-50 p-5 glass-panel rounded-t-panel border-t border-line shadow-2xl space-y-4 pointer-events-auto'
-          : 'fixed z-50 p-5 glass-card pointer-events-auto w-[320px] transition-all duration-75 space-y-4'
+          ? 'fixed bottom-0 left-0 right-0 z-50 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] max-h-[80dvh] overflow-y-auto glass-panel rounded-t-panel border-t border-line shadow-2xl space-y-4 pointer-events-auto'
+          : 'fixed z-50 p-5 glass-card pointer-events-auto w-[320px] max-w-[calc(100vw-2rem)] transition-all duration-75 space-y-4'
       }
       style={isMobile ? undefined : { left: `${left}px`, top: `${top}px` }}
     >

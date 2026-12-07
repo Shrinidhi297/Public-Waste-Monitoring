@@ -138,8 +138,8 @@ export function NotificationBell() {
     <div className="relative inline-block" ref={dropdownRef}>
       {/* Real-time floating toast popup */}
       {latestToast && (
-        <div className="fixed top-20 right-4 sm:right-8 z-50 max-w-sm w-full animate-in fade-in slide-in-from-top-4 duration-300 pointer-events-auto">
-          <div className="p-4 rounded-2xl glass-panel shadow-2xl border border-accent/40 bg-panel/95 backdrop-blur-xl flex items-start gap-3">
+        <div className="fixed top-[max(5rem,calc(env(safe-area-inset-top)+4rem))] left-3 right-3 sm:left-auto sm:right-8 sm:max-w-sm sm:w-full z-50 animate-in fade-in slide-in-from-top-4 duration-300 pointer-events-auto">
+          <div className="p-3.5 sm:p-4 rounded-2xl glass-panel shadow-2xl border border-accent/40 bg-panel/95 backdrop-blur-xl flex items-start gap-3">
             <span className="text-2xl select-none">{getTypeBadge(latestToast.type).icon}</span>
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between gap-2">
@@ -182,7 +182,7 @@ export function NotificationBell() {
 
       {/* Dropdown Popover */}
       {isOpen && (
-        <div className="fixed top-20 left-4 right-4 sm:absolute sm:top-full sm:left-auto sm:right-0 sm:w-96 sm:mt-2 rounded-2xl glass-panel border border-line/80 shadow-2xl bg-panel/95 backdrop-blur-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <div className="fixed top-[max(4.75rem,calc(env(safe-area-inset-top)+3.75rem))] left-3 right-3 sm:absolute sm:top-full sm:left-auto sm:right-0 sm:w-96 sm:mt-2 rounded-2xl glass-panel border border-line/80 shadow-2xl bg-panel/95 backdrop-blur-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
           {/* Header */}
           <div className="p-3.5 px-4 border-b border-line flex items-center justify-between bg-glass/50">
             <div className="flex items-center gap-2">
@@ -234,7 +234,7 @@ export function NotificationBell() {
           </div>
 
           {/* List */}
-          <div className="max-h-80 overflow-y-auto divide-y divide-line/40">
+          <div className="max-h-[min(20rem,calc(100dvh-8.5rem))] overflow-y-auto divide-y divide-line/40 overscroll-contain">
             {notifications.length === 0 ? (
               <div className="p-8 text-center text-muted space-y-2">
                 <Sparkles className="w-8 h-8 mx-auto text-muted/40 stroke-1" />

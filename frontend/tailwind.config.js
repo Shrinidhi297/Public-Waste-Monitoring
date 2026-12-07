@@ -4,6 +4,11 @@ export default {
   darkMode: ['class', '[data-theme="dark"]'],
   theme: {
     extend: {
+      screens: {
+        xs: '380px',
+        '3xl': '1920px',
+        '4k': '2560px',
+      },
       colors: {
         bg: 'var(--bg)',
         background: 'var(--bg)',
