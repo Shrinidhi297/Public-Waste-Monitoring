@@ -1,0 +1,1097 @@
+/**
+ * Unified Typed API Client for Public Waste Collection Monitoring
+ * Powered by Supabase PostgreSQL, Storage, and Realtime WebSocket Engine.
+ * Features automatic resilient fallback to local storage if remote tables are not yet initialized.
+ */
+
+import { BinState, UserRole } from './constants';
+import { supabase } from './supabaseClient';
+
+export interface Ward {
+  id: string;
+  ward_number: number;
+  name: string;
+  zone_name: string;
+  description: string;
+  supervisor_id?: string;
+}
+
+export interface WasteCategory {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  color_code: string;
+}
+
+export interface WasteReport {
+  id: string;
+  report_number: string;
+  ward_id: string;
+  ward_name?: string;
+  category_id: string;
+  category_name?: string;
+  bin_id?: string;
+  latitude: number;
+  longitude: number;
+  address_description: string;
+  description: string;
+  photo_url?: string;
+  priority: 'low' | 'medium' | 'high' | 'urgent';
+  status: 'submitted' | 'assigned' | 'in_progress' | 'completed' | 'verified' | 'rejected';
+  ui_state: BinState;
+  created_at: string;
+  updated_at: string;
+  reporter_id?: string;
+  driver_id?: string;
+  driver_name?: string;
+  proof_photo_url?: string;
+  proof_notes?: string;
+  proof_submitted_at?: string;
+  verified_at?: string;
+  verification_notes?: string;
+  audit_trail: AuditEntry[];
+}
+
+export interface AuditEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  actor_name: string;
+  actor_role: UserRole | string;
+  notes?: string;
+}
+
+export interface DriverAssignment {
+  id: string;
+  report_id: string;
+  report_number: string;
+  ward_id: string;
+  ward_name: string;
+  bin_id?: string;
+  bin_label?: string;
+  scheduled_date: string;
+  vehicle_registration: string;
+  status: 'assigned' | 'in_progress' | 'completed';
+  address_description: string;
+  latitude: number;
+  longitude: number;
+  notes?: string;
+  category_name: string;
+  initial_photo_url?: string;
+  proof_photo_url?: string;
+}
+
+export interface AppNotification {
+  id: string;
+  recipient_id: string;
+  recipient_role?: 'citizen' | 'admin' | string;
+  report_id?: string;
+  title: string;
+  message: string;
+  type: 'NEW_REPORT' | 'TASK_ASSIGNED' | 'TASK_COMPLETED' | 'report_update' | string;
+  is_read: boolean;
+  read_at?: string | null;
+  created_at: string;
+}
+
+// Initial fallback seeds
+export const INITIAL_WARDS: Ward[] = [
+  { id: 'ward-01', ward_number: 1, name: 'Ward 1 — North Quarter', zone_name: 'North', description: 'Commercial core & municipal market' },
+  { id: 'ward-02', ward_number: 2, name: 'Ward 2 — Central Promenade', zone_name: 'Central', description: 'Pedestrian plaza & transit corridor' },
+  { id: 'ward-03', ward_number: 3, name: 'Ward 3 — South Harbor', zone_name: 'South', description: 'Residential waterfront & public parks' },
+];
+
+export const INITIAL_CATEGORIES: WasteCategory[] = [
+  { id: 'cat-01', code: 'GENERAL', name: 'General Municipal', description: 'Mixed non-recyclable solid waste', color_code: '#46636c' },
+  { id: 'cat-02', code: 'ORGANIC', name: 'Organic & Green Waste', description: 'Compostable food and botanical waste', color_code: '#14b88a' },
+  { id: 'cat-03', code: 'RECYCLABLE', name: 'Dry Recyclables', description: 'Plastic, paper, card, and metal', color_code: '#2f5bff' },
+  { id: 'cat-04', code: 'HAZARDOUS', name: 'Sanitary / Hazardous', description: 'Requires certified protective handling', color_code: '#ff5a2c' },
+];
+
+const STORAGE_KEY = 'pwm_municipal_reports_v2';
+const NOTIFICATIONS_STORAGE_KEY = 'pwm_notifications_v3';
+
+function loadStoredNotifications(): AppNotification[] {
+  try {
+    const raw = localStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {
+    console.error('Failed reading notifications storage', e);
+  }
+
+  const now = new Date();
+  return [
+    {
+      id: 'notif-1',
+      recipient_id: 'citizen-01',
+      recipient_role: 'citizen',
+      report_id: 'rep-104',
+      title: 'Dustbin Cleaned',
+      message: 'Your reported dustbin at Harbor Promenade has been cleaned.',
+      type: 'TASK_COMPLETED',
+      is_read: false,
+      created_at: new Date(now.getTime() - 15 * 60 * 1000).toISOString(),
+    },
+    {
+      id: 'notif-2',
+      recipient_id: 'admin-01',
+      recipient_role: 'admin',
+      report_id: 'rep-102',
+      title: 'New Pickup Task',
+      message: 'New pickup task at Grand Boulevard, Metro Pillar 14.',
+      type: 'TASK_ASSIGNED',
+      is_read: false,
+      created_at: new Date(now.getTime() - 40 * 60 * 1000).toISOString(),
+    },
+    {
+      id: 'notif-3',
+      recipient_id: 'admin-01',
+      recipient_role: 'admin',
+      report_id: 'rep-101',
+      title: 'New Dustbin Report',
+      message: 'New dustbin report from Citizen at Plaza West Civic Receptacle.',
+      type: 'NEW_REPORT',
+      is_read: false,
+      created_at: new Date(now.getTime() - 65 * 60 * 1000).toISOString(),
+    },
+  ];
+}
+
+function saveStoredNotifications(notifs: AppNotification[]) {
+  try {
+    localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(notifs));
+  } catch (e) {
+    console.error('Failed saving notifications to storage', e);
+  }
+}
+
+function loadStoredReports(): WasteReport[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {
+    console.error('Failed reading reports storage', e);
+  }
+
+  const now = new Date();
+  const seed: WasteReport[] = [
+    {
+      id: 'rep-101',
+      report_number: 'REP-202610-0101',
+      ward_id: 'ward-01',
+      ward_name: 'Ward 1 — North Quarter',
+      category_id: 'cat-01',
+      category_name: 'General Municipal',
+      bin_id: 'bin-01',
+      latitude: 12.9716,
+      longitude: 77.5946,
+      address_description: 'Plaza West, near Civic Fountain',
+      description: 'Public receptacle overflowing after weekend street fair.',
+      photo_url: 'https://images.unsplash.com/photo-1530587191325-3db32d826c18?auto=format&fit=crop&w=600&q=80',
+      priority: 'high',
+      status: 'submitted',
+      ui_state: 'Reported',
+      created_at: new Date(now.getTime() - 42 * 60 * 1000).toISOString(),
+      updated_at: new Date(now.getTime() - 42 * 60 * 1000).toISOString(),
+      audit_trail: [
+        {
+          id: 'aud-1',
+          timestamp: new Date(now.getTime() - 42 * 60 * 1000).toISOString(),
+          action: 'Citizen report filed',
+          actor_name: 'Resident Anita K.',
+          actor_role: 'citizen',
+          notes: 'Flagged with on-site GPS coordinates and photo.',
+        },
+      ],
+    },
+    {
+      id: 'rep-102',
+      report_number: 'REP-202610-0102',
+      ward_id: 'ward-01',
+      ward_name: 'Ward 1 — North Quarter',
+      category_id: 'cat-02',
+      category_name: 'Organic & Green Waste',
+      bin_id: 'bin-02',
+      latitude: 12.9734,
+      longitude: 77.5962,
+      address_description: 'Market Lane, stall 14 rear bay',
+      description: 'Vegetable trimmings bin reached capacity.',
+      photo_url: 'https://images.unsplash.com/photo-1605600659908-0ef719419d41?auto=format&fit=crop&w=600&q=80',
+      priority: 'medium',
+      status: 'assigned',
+      ui_state: 'Assigned',
+      created_at: new Date(now.getTime() - 110 * 60 * 1000).toISOString(),
+      updated_at: new Date(now.getTime() - 75 * 60 * 1000).toISOString(),
+      driver_id: 'driver-01',
+      driver_name: 'Rajesh M. (Truck #04)',
+      audit_trail: [
+        {
+          id: 'aud-2a',
+          timestamp: new Date(now.getTime() - 110 * 60 * 1000).toISOString(),
+          action: 'Citizen report filed',
+          actor_name: 'Shopkeeper Tariq',
+          actor_role: 'citizen',
+        },
+        {
+          id: 'aud-2b',
+          timestamp: new Date(now.getTime() - 75 * 60 * 1000).toISOString(),
+          action: 'Dispatched to route driver',
+          actor_name: 'Municipal Admin',
+          actor_role: 'admin',
+          notes: 'Assigned to Ward 1 compaction vehicle KA-01-EA-1234.',
+        },
+      ],
+    },
+    {
+      id: 'rep-103',
+      report_number: 'REP-202610-0103',
+      ward_id: 'ward-02',
+      ward_name: 'Ward 2 — Central Promenade',
+      category_id: 'cat-03',
+      category_name: 'Dry Recyclables',
+      bin_id: 'bin-03',
+      latitude: 12.9688,
+      longitude: 77.5912,
+      address_description: 'Transit Station gate 3 recycling bank',
+      description: 'Cardboard baling area stacked outside bin perimeter.',
+      photo_url: 'https://images.unsplash.com/photo-1528323273322-d81458248d40?auto=format&fit=crop&w=600&q=80',
+      proof_photo_url: 'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?auto=format&fit=crop&w=600&q=80',
+      proof_notes: 'Bin emptied, loose boxes flattened and loaded into compaction unit. Pavement swept.',
+      proof_submitted_at: new Date(now.getTime() - 15 * 60 * 1000).toISOString(),
+      priority: 'high',
+      status: 'completed',
+      ui_state: 'Proof uploaded',
+      created_at: new Date(now.getTime() - 180 * 60 * 1000).toISOString(),
+      updated_at: new Date(now.getTime() - 15 * 60 * 1000).toISOString(),
+      driver_id: 'driver-02',
+      driver_name: 'Kiran P. (Truck #07)',
+      audit_trail: [
+        {
+          id: 'aud-3a',
+          timestamp: new Date(now.getTime() - 180 * 60 * 1000).toISOString(),
+          action: 'Citizen report filed',
+          actor_name: 'Commuter David L.',
+          actor_role: 'citizen',
+        },
+        {
+          id: 'aud-3b',
+          timestamp: new Date(now.getTime() - 130 * 60 * 1000).toISOString(),
+          action: 'Dispatched to route driver',
+          actor_name: 'Municipal Admin',
+          actor_role: 'admin',
+        },
+        {
+          id: 'aud-3c',
+          timestamp: new Date(now.getTime() - 15 * 60 * 1000).toISOString(),
+          action: 'Proof of collection uploaded',
+          actor_name: 'Admin Collector',
+          actor_role: 'admin',
+          notes: 'Uploaded photographic proof. Awaiting supervisor sign-off.',
+        },
+      ],
+    },
+    {
+      id: 'rep-104',
+      report_number: 'REP-202610-0104',
+      ward_id: 'ward-03',
+      ward_name: 'Ward 3 — South Harbor',
+      category_id: 'cat-01',
+      category_name: 'General Municipal',
+      bin_id: 'bin-04',
+      latitude: 12.965,
+      longitude: 77.588,
+      address_description: 'Harbor Promenade, fishing dock entrance',
+      description: 'Fish market disposal barrel cleared.',
+      photo_url: 'https://images.unsplash.com/photo-1530587191325-3db32d826c18?auto=format&fit=crop&w=600&q=80',
+      proof_photo_url: 'https://images.unsplash.com/photo-1584438784894-089d6a62b8fa?auto=format&fit=crop&w=600&q=80',
+      proof_notes: 'Dockside receptacle washed and relined.',
+      proof_submitted_at: new Date(now.getTime() - 95 * 60 * 1000).toISOString(),
+      verified_at: new Date(now.getTime() - 50 * 60 * 1000).toISOString(),
+      verification_notes: 'Audited photographic proof against GPS metadata. Collection verified complete.',
+      priority: 'low',
+      status: 'verified',
+      ui_state: 'Verified',
+      created_at: new Date(now.getTime() - 300 * 60 * 1000).toISOString(),
+      updated_at: new Date(now.getTime() - 50 * 60 * 1000).toISOString(),
+      driver_id: 'driver-01',
+      driver_name: 'Rajesh M.',
+      audit_trail: [
+        {
+          id: 'aud-4a',
+          timestamp: new Date(now.getTime() - 300 * 60 * 1000).toISOString(),
+          action: 'Citizen report filed',
+          actor_name: 'Fisherman Joseph',
+          actor_role: 'citizen',
+        },
+        {
+          id: 'aud-4b',
+          timestamp: new Date(now.getTime() - 210 * 60 * 1000).toISOString(),
+          action: 'Dispatched to route driver',
+          actor_name: 'Municipal Admin',
+          actor_role: 'admin',
+        },
+        {
+          id: 'aud-4c',
+          timestamp: new Date(now.getTime() - 95 * 60 * 1000).toISOString(),
+          action: 'Proof of collection uploaded',
+          actor_name: 'Admin Collector',
+          actor_role: 'admin',
+        },
+        {
+          id: 'aud-4d',
+          timestamp: new Date(now.getTime() - 50 * 60 * 1000).toISOString(),
+          action: 'Supervisor verified & approved',
+          actor_name: 'Municipal Admin',
+          actor_role: 'admin',
+          notes: 'Collection formally marked complete in municipal ledger.',
+        },
+      ],
+    },
+  ];
+
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
+  } catch (e) {
+    // ignore
+  }
+  return seed;
+}
+
+function saveStoredReports(reports: WasteReport[]) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(reports));
+  } catch (e) {
+    console.error('Failed saving reports to storage', e);
+  }
+}
+
+type RealtimeCallback = (reports: WasteReport[]) => void;
+const subscribers: Set<RealtimeCallback> = new Set();
+
+function notifySubscribers(reports: WasteReport[]) {
+  subscribers.forEach((cb) => {
+    try {
+      cb(reports);
+    } catch (err) {
+      console.error('Realtime notification error', err);
+    }
+  });
+}
+
+type NotificationListener = (notification: AppNotification) => void;
+const notificationListeners: Set<NotificationListener> = new Set();
+
+// Active realtime channel tracking
+let reportsChannel: any = null;
+let notifsChannel: any = null;
+
+export const api = {
+  // Subscribe to real-time report & assignment updates via Supabase
+  subscribe(callback: RealtimeCallback) {
+    subscribers.add(callback);
+
+    // Initial broadcast with current data
+    api.getReports().then((reps) => callback(reps));
+
+    // Connect Supabase Realtime channel if not already established
+    if (!reportsChannel) {
+      try {
+        reportsChannel = supabase
+          .channel('public:waste_reports')
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'waste_reports' },
+            async () => {
+              const freshReports = await api.getReports();
+              notifySubscribers(freshReports);
+            }
+          )
+          .subscribe();
+      } catch (err) {
+        console.warn('[Supabase Realtime] Could not connect channel, using fallback', err);
+      }
+    }
+
+    return () => {
+      subscribers.delete(callback);
+      if (subscribers.size === 0 && reportsChannel) {
+        supabase.removeChannel(reportsChannel);
+        reportsChannel = null;
+      }
+    };
+  },
+
+  async getWards(): Promise<Ward[]> {
+    try {
+      const { data, error } = await supabase
+        .from('wards')
+        .select('*')
+        .order('ward_number', { ascending: true });
+
+      if (!error && data && data.length > 0) {
+        return data as Ward[];
+      }
+    } catch (e) {
+      console.warn('[Supabase] Falling back to default wards', e);
+    }
+    return INITIAL_WARDS;
+  },
+
+  async getCategories(): Promise<WasteCategory[]> {
+    try {
+      const { data, error } = await supabase
+        .from('waste_categories')
+        .select('*')
+        .order('name', { ascending: true });
+
+      if (!error && data && data.length > 0) {
+        return data as WasteCategory[];
+      }
+    } catch (e) {
+      console.warn('[Supabase] Falling back to default categories', e);
+    }
+    return INITIAL_CATEGORIES;
+  },
+
+  async getReports(wardId?: string): Promise<WasteReport[]> {
+    try {
+      let query = supabase
+        .from('waste_reports')
+        .select('*')
+        .is('deleted_at', null)
+        .order('created_at', { ascending: false });
+
+      if (wardId) {
+        query = query.eq('ward_id', wardId);
+      }
+
+      const { data, error } = await query;
+      if (!error && data && data.length > 0) {
+        const formatted: WasteReport[] = data.map((r: any) => ({
+          id: r.id,
+          report_number: r.report_number,
+          ward_id: r.ward_id,
+          ward_name: r.ward_name,
+          category_id: r.category_id,
+          category_name: r.category_name,
+          bin_id: r.bin_id,
+          latitude: Number(r.latitude),
+          longitude: Number(r.longitude),
+          address_description: r.address_description,
+          description: r.description,
+          photo_url: r.photo_url,
+          priority: r.priority || 'medium',
+          status: r.status,
+          ui_state: r.ui_state || (
+            r.status === 'completed' ? 'Proof uploaded' :
+            r.status === 'verified' || r.status === 'resolved' ? 'Verified' :
+            r.status === 'assigned' || r.status === 'in_progress' ? 'Assigned' : 'Reported'
+          ),
+          created_at: r.created_at,
+          updated_at: r.updated_at,
+          reporter_id: r.reporter_id,
+          driver_id: r.driver_id,
+          driver_name: r.driver_name,
+          proof_photo_url: r.proof_photo_url,
+          proof_notes: r.proof_notes,
+          proof_submitted_at: r.proof_submitted_at,
+          verified_at: r.verified_at,
+          verification_notes: r.verification_notes,
+          audit_trail: Array.isArray(r.audit_trail) ? r.audit_trail : [],
+        }));
+
+        saveStoredReports(formatted);
+        return formatted;
+      }
+    } catch (e) {
+      console.warn('[Supabase] getReports error, using local fallback', e);
+    }
+
+    const all = loadStoredReports();
+    return wardId ? all.filter((r) => r.ward_id === wardId) : all;
+  },
+
+  async createReport(payload: {
+    ward_id: string;
+    category_id: string;
+    latitude: number;
+    longitude: number;
+    address_description: string;
+    description: string;
+    photo_url?: string;
+    priority?: 'low' | 'medium' | 'high' | 'urgent';
+  }): Promise<WasteReport> {
+    const wards = await this.getWards();
+    const categories = await this.getCategories();
+    const ward = wards.find((w) => w.id === payload.ward_id) || wards[0];
+    const category = categories.find((c) => c.id === payload.category_id) || categories[0];
+
+    const newReport: WasteReport = {
+      id: `rep-${Date.now().toString(36)}`,
+      report_number: `REP-202610-${Math.floor(1000 + Math.random() * 9000)}`,
+      ward_id: ward.id,
+      ward_name: ward.name,
+      category_id: category.id,
+      category_name: category.name,
+      latitude: payload.latitude,
+      longitude: payload.longitude,
+      address_description: payload.address_description,
+      description: payload.description,
+      photo_url: payload.photo_url || 'https://images.unsplash.com/photo-1530587191325-3db32d826c18?auto=format&fit=crop&w=600&q=80',
+      priority: payload.priority || 'medium',
+      status: 'submitted',
+      ui_state: 'Reported',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      audit_trail: [
+        {
+          id: `aud-${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          action: 'Citizen report filed',
+          actor_name: 'Civic Reporter',
+          actor_role: 'citizen',
+          notes: 'Submitted via Civic Web Portal with GPS location.',
+        },
+      ],
+    };
+
+    // Insert to Supabase
+    try {
+      const { data, error } = await supabase
+        .from('waste_reports')
+        .insert({
+          id: newReport.id,
+          report_number: newReport.report_number,
+          ward_id: newReport.ward_id,
+          ward_name: newReport.ward_name,
+          category_id: newReport.category_id,
+          category_name: newReport.category_name,
+          latitude: newReport.latitude,
+          longitude: newReport.longitude,
+          address_description: newReport.address_description,
+          description: newReport.description,
+          photo_url: newReport.photo_url,
+          priority: newReport.priority,
+          status: newReport.status,
+          ui_state: newReport.ui_state,
+          audit_trail: newReport.audit_trail,
+          created_at: newReport.created_at,
+          updated_at: newReport.updated_at,
+        })
+        .select()
+        .single();
+
+      if (!error && data) {
+        // Record in status history
+        await supabase.from('report_status_history').insert({
+          report_id: newReport.id,
+          previous_status: null,
+          new_status: 'submitted',
+          reason: 'Initial citizen submission',
+        });
+      }
+    } catch (e) {
+      console.warn('[Supabase] Failed inserting report remotely, using local state', e);
+    }
+
+    // Local state & notification update
+    const current = loadStoredReports();
+    const updated = [newReport, ...current];
+    saveStoredReports(updated);
+    notifySubscribers(updated);
+
+    // Dispatch notifications for Admin and Driver
+    await api.dispatchNotification({
+      recipient_id: 'admin-01',
+      recipient_role: 'admin',
+      report_id: newReport.id,
+      title: 'New Dustbin Report',
+      message: `New dustbin report from Citizen at ${newReport.address_description}`,
+      type: 'NEW_REPORT',
+      is_read: false,
+    });
+
+    await api.dispatchNotification({
+      recipient_id: 'admin-01',
+      recipient_role: 'admin',
+      report_id: newReport.id,
+      title: 'New Pickup Task',
+      message: `New pickup task at ${newReport.address_description}`,
+      type: 'TASK_ASSIGNED',
+      is_read: false,
+    });
+
+    return newReport;
+  },
+
+  async scheduleCollection(reportId: string): Promise<WasteReport> {
+    return this.assignToDriver(reportId, 'Municipal Admin Collection Fleet');
+  },
+
+  async assignToDriver(reportId: string, driverName: string): Promise<WasteReport> {
+    const reports = loadStoredReports();
+    const target = reports.find((r) => r.id === reportId);
+    if (!target) throw new Error('Report not found');
+
+    target.status = 'assigned';
+    target.ui_state = 'Assigned';
+    target.driver_name = driverName;
+    target.driver_id = 'driver-01';
+    target.updated_at = new Date().toISOString();
+    target.audit_trail.push({
+      id: `aud-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      action: 'Dispatched to route driver',
+      actor_name: 'Municipal Admin',
+      actor_role: 'admin',
+      notes: `Assigned to driver ${driverName} for scheduled collection.`,
+    });
+
+    // Update Supabase
+    try {
+      await supabase
+        .from('waste_reports')
+        .update({
+          status: 'assigned',
+          ui_state: 'Assigned',
+          driver_name: driverName,
+          driver_id: 'driver-01',
+          audit_trail: target.audit_trail,
+          updated_at: target.updated_at,
+        })
+        .eq('id', reportId);
+
+      await supabase.from('report_status_history').insert({
+        report_id: reportId,
+        previous_status: 'submitted',
+        new_status: 'assigned',
+        reason: `Assigned to ${driverName}`,
+      });
+
+      // Insert collection assignment
+      await supabase.from('collection_assignments').insert({
+        assignment_code: `ASN-${Date.now().toString(36).toUpperCase()}`,
+        report_id: reportId,
+        driver_id: 'driver-01',
+        scheduled_date: new Date().toISOString().split('T')[0],
+        status: 'assigned',
+        notes: `Assigned to driver ${driverName}`,
+      });
+    } catch (e) {
+      console.warn('[Supabase] assignToDriver remote error', e);
+    }
+
+    saveStoredReports(reports);
+    notifySubscribers(reports);
+    return target;
+  },
+
+  async uploadProof(
+    reportId: string,
+    proofPhotoUrl: string,
+    proofNotes: string
+  ): Promise<WasteReport> {
+    if (!proofPhotoUrl) {
+      throw new Error('Mandatory photographic evidence missing. A stop cannot advance without proof.');
+    }
+
+    const reports = loadStoredReports();
+    const target = reports.find((r) => r.id === reportId);
+    if (!target) throw new Error('Report not found');
+
+    target.status = 'completed';
+    target.ui_state = 'Proof uploaded';
+    target.proof_photo_url = proofPhotoUrl;
+    target.proof_notes = proofNotes;
+    target.proof_submitted_at = new Date().toISOString();
+    target.updated_at = new Date().toISOString();
+    target.audit_trail.push({
+      id: `aud-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      action: 'Proof of collection uploaded',
+      actor_name: target.driver_name || 'Admin Collector',
+      actor_role: 'admin',
+      notes: proofNotes || 'Photographic proof submitted for verification.',
+    });
+
+    // Update Supabase
+    try {
+      await supabase
+        .from('waste_reports')
+        .update({
+          status: 'completed',
+          ui_state: 'Proof uploaded',
+          proof_photo_url: proofPhotoUrl,
+          proof_notes: proofNotes,
+          proof_submitted_at: target.proof_submitted_at,
+          audit_trail: target.audit_trail,
+          updated_at: target.updated_at,
+        })
+        .eq('id', reportId);
+
+      await supabase.from('report_status_history').insert({
+        report_id: reportId,
+        previous_status: 'assigned',
+        new_status: 'completed',
+        reason: proofNotes,
+      });
+    } catch (e) {
+      console.warn('[Supabase] uploadProof remote error', e);
+    }
+
+    saveStoredReports(reports);
+    notifySubscribers(reports);
+    return target;
+  },
+
+  async verifyCollection(
+    reportId: string,
+    notes: string = 'Audited photographic proof against initial report. Verified clean.'
+  ): Promise<WasteReport> {
+    const reports = loadStoredReports();
+    const target = reports.find((r) => r.id === reportId);
+    if (!target) throw new Error('Report not found');
+
+    if (!target.proof_photo_url) {
+      throw new Error('Cannot verify collection without photographic proof of work.');
+    }
+
+    target.status = 'verified';
+    target.ui_state = 'Verified';
+    target.verified_at = new Date().toISOString();
+    target.verification_notes = notes;
+    target.updated_at = new Date().toISOString();
+    target.audit_trail.push({
+      id: `aud-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      action: 'Admin verified & approved',
+      actor_name: 'Municipal Admin',
+      actor_role: 'admin',
+      notes,
+    });
+
+    // Update Supabase
+    try {
+      await supabase
+        .from('waste_reports')
+        .update({
+          status: 'verified',
+          ui_state: 'Verified',
+          verified_at: target.verified_at,
+          verification_notes: notes,
+          audit_trail: target.audit_trail,
+          updated_at: target.updated_at,
+        })
+        .eq('id', reportId);
+
+      await supabase.from('report_status_history').insert({
+        report_id: reportId,
+        previous_status: 'completed',
+        new_status: 'verified',
+        reason: notes,
+      });
+    } catch (e) {
+      console.warn('[Supabase] verifyCollection remote error', e);
+    }
+
+    // Dispatch completion notification to Citizen and Admin
+    await api.dispatchNotification({
+      recipient_id: 'citizen-01',
+      recipient_role: 'citizen',
+      report_id: target.id,
+      title: 'Dustbin Cleaned',
+      message: `Your reported dustbin at ${target.address_description} has been cleaned.`,
+      type: 'TASK_COMPLETED',
+      is_read: false,
+    });
+
+    await api.dispatchNotification({
+      recipient_id: 'admin-01',
+      recipient_role: 'admin',
+      report_id: target.id,
+      title: 'Pickup Task Completed',
+      message: `Dustbin at ${target.address_description} has been cleaned and verified.`,
+      type: 'TASK_COMPLETED',
+      is_read: false,
+    });
+
+    saveStoredReports(reports);
+    notifySubscribers(reports);
+    return target;
+  },
+
+  async rejectProof(reportId: string, reason: string): Promise<WasteReport> {
+    if (!reason || reason.trim().length === 0) {
+      throw new Error('Please specify a rejection reason for the audit trail.');
+    }
+
+    const reports = loadStoredReports();
+    const target = reports.find((r) => r.id === reportId);
+    if (!target) throw new Error('Report not found');
+
+    target.status = 'assigned';
+    target.ui_state = 'Assigned';
+    target.proof_photo_url = undefined;
+    target.proof_notes = undefined;
+    target.updated_at = new Date().toISOString();
+    target.audit_trail.push({
+      id: `aud-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      action: 'Admin rejected proof — reassigned for remediation',
+      actor_name: 'Municipal Admin',
+      actor_role: 'admin',
+      notes: reason,
+    });
+
+    // Update Supabase
+    try {
+      await supabase
+        .from('waste_reports')
+        .update({
+          status: 'assigned',
+          ui_state: 'Assigned',
+          proof_photo_url: null,
+          proof_notes: null,
+          audit_trail: target.audit_trail,
+          updated_at: target.updated_at,
+        })
+        .eq('id', reportId);
+
+      await supabase.from('report_status_history').insert({
+        report_id: reportId,
+        previous_status: 'completed',
+        new_status: 'assigned',
+        reason,
+      });
+    } catch (e) {
+      console.warn('[Supabase] rejectProof remote error', e);
+    }
+
+    saveStoredReports(reports);
+    notifySubscribers(reports);
+    return target;
+  },
+
+  async deleteReport(reportId: string): Promise<boolean> {
+    const reports = loadStoredReports();
+    const updated = reports.filter((r) => r.id !== reportId);
+
+    try {
+      await supabase
+        .from('waste_reports')
+        .update({ deleted_at: new Date().toISOString() })
+        .eq('id', reportId);
+    } catch (e) {
+      console.warn('[Supabase] deleteReport remote error', e);
+    }
+
+    saveStoredReports(updated);
+    notifySubscribers(updated);
+    return true;
+  },
+
+  // Storage photo upload to Supabase bucket 'waste-photos'
+  async uploadPhotoFile(file: File): Promise<string> {
+    try {
+      const ext = file.name.split('.').pop() || 'jpg';
+      const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`;
+      const filePath = `uploads/${fileName}`;
+
+      const { data, error } = await supabase.storage
+        .from('waste-photos')
+        .upload(filePath, file, { cacheControl: '3600', upsert: true });
+
+      if (error) {
+        console.warn('[Supabase Storage] Upload error, using object URL', error);
+        return URL.createObjectURL(file);
+      }
+
+      const { data: urlData } = supabase.storage
+        .from('waste-photos')
+        .getPublicUrl(data.path);
+
+      return urlData.publicUrl;
+    } catch (err) {
+      console.error('[Supabase Storage] Exception uploading photo', err);
+      return URL.createObjectURL(file);
+    }
+  },
+
+  // Resets data to initial demo state
+  resetDemoData() {
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(NOTIFICATIONS_STORAGE_KEY);
+    const fresh = loadStoredReports();
+    notifySubscribers(fresh);
+    return fresh;
+  },
+
+  // --- Role-Based Notifications with Supabase ---
+  async getNotifications(role?: string, unreadOnly: boolean = false): Promise<{ notifications: AppNotification[]; unread_count: number }> {
+    try {
+      let query = supabase
+        .from('notifications')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (role) {
+        if (role === 'admin') {
+          query = query.or(`recipient_role.eq.admin,recipient_role.is.null`);
+        } else {
+          query = query.or(`recipient_role.eq.${role},recipient_role.is.null`);
+        }
+      }
+
+      if (unreadOnly) {
+        query = query.eq('is_read', false);
+      }
+
+      const { data, error } = await query;
+      if (!error && data && data.length > 0) {
+        const notifs: AppNotification[] = data.map((n: any) => ({
+          id: n.id,
+          recipient_id: n.recipient_id,
+          recipient_role: n.recipient_role,
+          report_id: n.report_id,
+          title: n.title,
+          message: n.message,
+          type: n.type,
+          is_read: Boolean(n.is_read),
+          read_at: n.read_at,
+          created_at: n.created_at,
+        }));
+        const unreadCount = notifs.filter((n) => !n.is_read).length;
+        saveStoredNotifications(notifs);
+        return { notifications: notifs, unread_count: unreadCount };
+      }
+    } catch (e) {
+      console.warn('[Supabase] getNotifications fallback', e);
+    }
+
+    const all = loadStoredNotifications();
+    const filtered = role
+      ? all.filter((n) => !n.recipient_role || n.recipient_role === role)
+      : all;
+    const finalNotifs = unreadOnly ? filtered.filter((n) => !n.is_read) : filtered;
+    const unreadCount = filtered.filter((n) => !n.is_read).length;
+
+    return {
+      notifications: finalNotifs,
+      unread_count: unreadCount,
+    };
+  },
+
+  async markNotificationRead(id: string): Promise<void> {
+    try {
+      await supabase
+        .from('notifications')
+        .update({ is_read: true, read_at: new Date().toISOString() })
+        .eq('id', id);
+    } catch (e) {
+      console.warn('[Supabase] markNotificationRead error', e);
+    }
+
+    const all = loadStoredNotifications();
+    const updated = all.map((n) => (n.id === id ? { ...n, is_read: true, read_at: new Date().toISOString() } : n));
+    saveStoredNotifications(updated);
+  },
+
+  async markAllNotificationsRead(role?: string): Promise<void> {
+    try {
+      let query = supabase
+        .from('notifications')
+        .update({ is_read: true, read_at: new Date().toISOString() });
+
+      if (role) {
+        query = query.eq('recipient_role', role);
+      }
+      await query;
+    } catch (e) {
+      console.warn('[Supabase] markAllNotificationsRead error', e);
+    }
+
+    const all = loadStoredNotifications();
+    const updated = all.map((n) => {
+      if (!role || n.recipient_role === role) {
+        return { ...n, is_read: true, read_at: new Date().toISOString() };
+      }
+      return n;
+    });
+    saveStoredNotifications(updated);
+  },
+
+  async dispatchNotification(notif: Omit<AppNotification, 'id' | 'created_at'>): Promise<AppNotification> {
+    const created: AppNotification = {
+      ...notif,
+      id: `notif-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      created_at: new Date().toISOString(),
+    };
+
+    try {
+      await supabase.from('notifications').insert({
+        id: created.id,
+        recipient_id: created.recipient_id,
+        recipient_role: created.recipient_role,
+        report_id: created.report_id,
+        title: created.title,
+        message: created.message,
+        type: created.type,
+        is_read: false,
+        created_at: created.created_at,
+      });
+    } catch (e) {
+      console.warn('[Supabase] dispatchNotification remote insert error', e);
+    }
+
+    const all = loadStoredNotifications();
+    const updated = [created, ...all];
+    saveStoredNotifications(updated);
+
+    notificationListeners.forEach((listener) => {
+      try {
+        listener(created);
+      } catch (e) {
+        console.error('Notification listener error', e);
+      }
+    });
+
+    return created;
+  },
+
+  subscribeNotifications(listener: NotificationListener): () => void {
+    notificationListeners.add(listener);
+
+    if (!notifsChannel) {
+      try {
+        notifsChannel = supabase
+          .channel('public:notifications')
+          .on(
+            'postgres_changes',
+            { event: 'INSERT', schema: 'public', table: 'notifications' },
+            (payload) => {
+              if (payload.new) {
+                notificationListeners.forEach((fn) => fn(payload.new as AppNotification));
+              }
+            }
+          )
+          .subscribe();
+      } catch (e) {
+        console.warn('[Supabase Realtime] notifications subscription failed', e);
+      }
+    }
+
+    return () => {
+      notificationListeners.delete(listener);
+      if (notificationListeners.size === 0 && notifsChannel) {
+        supabase.removeChannel(notifsChannel);
+        notifsChannel = null;
+      }
+    };
+  },
+
+  initNotificationStream(token?: string) {
+    // Supabase Realtime handles push notifications natively
+    return () => {};
+  },
+};

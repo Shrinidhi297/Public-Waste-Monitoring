@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "lib": ["deno.window"],
+    "strict": true
+  },
+  "imports": {
+    "@clerk/backend": "npm:@clerk/backend@^3.25.0",
+    "postgres": "npm:postgres@^3.4.4",
+    "standardwebhooks": "npm:standardwebhooks@^1.0.0"
+  }
+}

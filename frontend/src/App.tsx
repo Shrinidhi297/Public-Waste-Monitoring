@@ -1,0 +1,148 @@
+import { useState, useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ReactLenis, useLenis } from 'lenis/react';
+import { ClerkProvider } from '@clerk/clerk-react';
+import { dark } from '@clerk/themes';
+import { ThemeProvider, useTheme } from './hooks/useTheme';
+import { AuthRoleProvider } from './hooks/useAuthRole';
+import { BoardInteractionProvider } from './hooks/useBoardInteraction';
+import { CityScene } from './scene/CityScene';
+import { Navbar } from './components/Navbar';
+import { RouteGuard } from './components/RouteGuard';
+import { Landing } from './pages/Landing';
+import { CitizenReport } from './pages/CitizenReport';
+import { AdminPortal } from './pages/AdminPortal';
+import { AuthPage } from './pages/Auth';
+import { BinState } from './lib/constants';
+
+const CLERK_PUBLISHABLE_KEY =
+  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY ||
+  import.meta.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
+  'pk_test_dG9sZXJhbnQtaGVkZ2Vob2ctNzk3NS5jbGVyay5hY2NvdW50cy5kZXYk';
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 1000 * 30,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
+function ScrollResetOnNavigate() {
+  const { pathname } = useLocation();
+  const lenis = useLenis();
+
+  useEffect(() => {
+    if (lenis) {
+      lenis.scrollTo(0, { immediate: true });
+    } else {
+      window.scrollTo(0, 0);
+    }
+  }, [pathname, lenis]);
+
+  return null;
+}
+
+function ClerkWrapper({ children }: { children: React.ReactNode }) {
+  const { theme } = useTheme();
+
+  return (
+    <ClerkProvider
+      publishableKey={CLERK_PUBLISHABLE_KEY}
+      appearance={{
+        baseTheme: theme === 'dark' ? dark : undefined,
+        variables: {
+          colorPrimary: '#14b88a',
+          colorBackground: theme === 'dark' ? '#0d3425' : '#ffffff',
+          colorText: theme === 'dark' ? '#e6f6ec' : '#0b2b1f',
+        },
+      }}
+    >
+      {children}
+    </ClerkProvider>
+  );
+}
+
+export function App() {
+  // Shared state: when user centers/interacts with stages on the landing page, 3D bins synchronize!
+  const [forcedState, setForcedState] = useState<BinState | null>(null);
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <ClerkWrapper>
+          <AuthRoleProvider>
+            <BoardInteractionProvider>
+              <BrowserRouter>
+                <ReactLenis
+                  root
+                  options={{
+                    lerp: 0.08,
+                    duration: 1.2,
+                    smoothWheel: true,
+                    syncTouch: false,
+                  }}
+                >
+                  <ScrollResetOnNavigate />
+                  <div className="relative min-h-screen bg-bg text-ink font-body selection:bg-accent selection:text-ink">
+                    {/* Persistent 3D Hero City Canvas behind all pages */}
+                    <CityScene forcedState={forcedState} />
+
+                    {/* Floating Glass Pill Navbar with Clerk user controls */}
+                    <Navbar />
+
+                    {/* Main Content Area */}
+                    <main className="relative z-10 pointer-events-none">
+                      <Routes>
+                        <Route
+                          path="/"
+                          element={<Landing onStageChange={setForcedState} />}
+                        />
+                        <Route
+                          path="/report"
+                          element={<CitizenReport />}
+                        />
+                        <Route
+                          path="/driver"
+                          element={<Navigate to="/admin" replace />}
+                        />
+                        <Route
+                          path="/supervisor"
+                          element={<Navigate to="/admin" replace />}
+                        />
+                        <Route
+                          path="/admin"
+                          element={
+                            <RouteGuard allowedRoles={['admin']}>
+                              <AdminPortal />
+                            </RouteGuard>
+                          }
+                        />
+                        <Route
+                          path="/sign-in"
+                          element={<AuthPage mode="sign-in" />}
+                        />
+                        <Route
+                          path="/sign-up"
+                          element={<AuthPage mode="sign-up" />}
+                        />
+                        <Route
+                          path="*"
+                          element={<Landing onStageChange={setForcedState} />}
+                        />
+                      </Routes>
+                    </main>
+                  </div>
+                </ReactLenis>
+              </BrowserRouter>
+            </BoardInteractionProvider>
+          </AuthRoleProvider>
+        </ClerkWrapper>
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+}
+
+export default App;

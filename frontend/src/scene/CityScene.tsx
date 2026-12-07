@@ -1,0 +1,151 @@
+import React, { Suspense, useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
+import { Canvas } from '@react-three/fiber';
+import * as THREE from 'three';
+import { WardPlatform } from './WardPlatform';
+import { CentralDepot } from './CentralDepot';
+import { Buildings } from './Buildings';
+import { Trees } from './Trees';
+import { Bins } from './Bins';
+import { GarbageTrucks } from './GarbageTrucks';
+import { FloatingParticles } from './FloatingParticles';
+import { CameraController } from './CameraController';
+import { Projector } from './Projector';
+import { CityPosterFallback } from './CityPosterFallback';
+import { SceneHUD } from './SceneHUD';
+import { AnchoredCard } from './AnchoredCard';
+import { BinState } from '../lib/constants';
+import { useBoardInteraction } from '../hooks/useBoardInteraction';
+
+interface CitySceneProps {
+  forcedState?: BinState | null;
+}
+
+function checkWebGLSupport(): boolean {
+  try {
+    const canvas = document.createElement('canvas');
+    return !!(
+      window.WebGLRenderingContext &&
+      (canvas.getContext('webgl') || canvas.getContext('experimental-webgl'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function CityScene({ forcedState = null }: CitySceneProps) {
+  const location = useLocation();
+  const isLandingPage = location.pathname === '/';
+
+  const [hasWebGL, setHasWebGL] = useState<boolean>(true);
+  const [reducedMotion, setReducedMotion] = useState<boolean>(false);
+  const { closeCard, getLiveCounts, totalActiveBins } = useBoardInteraction();
+  const liveCounts = getLiveCounts(forcedState);
+
+  const [cityOffsetX, setCityOffsetX] = useState<number>(() => {
+    if (typeof window === 'undefined') return 0;
+    return window.innerWidth < 768 ? 0 : window.innerWidth < 1024 ? 2.8 : 5.6;
+  });
+
+  useEffect(() => {
+    setHasWebGL(checkWebGLSupport());
+
+    const handleResize = () => {
+      setCityOffsetX(window.innerWidth < 768 ? 0 : window.innerWidth < 1024 ? 2.8 : 5.6);
+    };
+
+    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setReducedMotion(mediaQuery.matches);
+
+    const listener = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    mediaQuery.addEventListener('change', listener);
+    window.addEventListener('resize', handleResize);
+
+    return () => {
+      mediaQuery.removeEventListener('change', listener);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, []);
+
+  if (!hasWebGL) {
+    return <CityPosterFallback />;
+  }
+
+  return (
+    <>
+      <div
+        className={`fixed inset-0 z-0 overflow-hidden transition-opacity duration-500 ${
+          isLandingPage ? 'opacity-100' : 'opacity-15 pointer-events-none'
+        }`}
+        style={{ pointerEvents: isLandingPage ? 'auto' : 'none' }}
+        aria-hidden="true"
+      >
+        <Canvas
+          aria-label="3D control board of municipal waste collection ward, bins, trucks and central depot. Objects are interactive."
+          dpr={[1, 2]} // Cap pixel ratio at 2
+          shadows={{ type: THREE.PCFSoftShadowMap }}
+          camera={{ position: [14, 11, 14], fov: 38 }}
+          gl={{
+            antialias: true,
+            powerPreference: 'high-performance',
+            alpha: true,
+          }}
+          onPointerDown={(e) => {
+            // Click on empty board space closes open popup card
+            if (e.target === e.currentTarget) {
+              closeCard();
+            }
+          }}
+          onCreated={({ gl }) => {
+            gl.toneMapping = THREE.ACESFilmicToneMapping;
+            gl.toneMappingExposure = 1.05;
+          }}
+        >
+          <Suspense fallback={null}>
+            <CameraController reducedMotion={reducedMotion} />
+            <Projector cityOffsetX={cityOffsetX} />
+
+            {/* Lighting: Soft directional sunlight + hemisphere fill */}
+            <ambientLight intensity={0.5} />
+            <hemisphereLight args={['#e4f0e7', '#07170f', 0.65]} />
+            <directionalLight
+              castShadow
+              position={[16 + cityOffsetX, 22, 12]}
+              intensity={1.3}
+              shadow-mapSize-width={1024}
+              shadow-mapSize-height={1024}
+              shadow-camera-near={1}
+              shadow-camera-far={45}
+              shadow-camera-left={-12}
+              shadow-camera-right={12}
+              shadow-camera-top={12}
+              shadow-camera-bottom={-12}
+              shadow-bias={-0.0005}
+            />
+
+            {/* 3D Living Green City Board Elements */}
+            <group position={[cityOffsetX, -0.2, 0]}>
+              <WardPlatform reducedMotion={reducedMotion} />
+              <CentralDepot reducedMotion={reducedMotion} />
+              <Buildings />
+              <Trees />
+              <Bins forcedState={forcedState} reducedMotion={reducedMotion} />
+              <GarbageTrucks reducedMotion={reducedMotion} />
+              <FloatingParticles reducedMotion={reducedMotion} />
+            </group>
+          </Suspense>
+        </Canvas>
+      </div>
+
+      {/* Screen-Space Anchored Popup Card for Clicked 3D Objects */}
+      <AnchoredCard />
+
+      {/* Live Glass HUD at bottom right with real-time telemetry counting */}
+      <SceneHUD
+        counts={liveCounts}
+        activeForcedState={forcedState}
+        totalActiveBins={totalActiveBins}
+      />
+    </>
+  );
+}

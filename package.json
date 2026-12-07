@@ -1,0 +1,29 @@
+{
+  "name": "public-waste-collection-monitoring-system",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node bin/dev.js",
+    "dev:backend": "node --watch src/server.js",
+    "dev:frontend": "npm run dev --prefix frontend",
+    "test": "node --test",
+    "test:edge": "node --test tests/supabase*.test.js",
+    "test:all": "node --test",
+    "migrate": "node bin/migrate.js",
+    "seed": "node bin/seed.js",
+    "supabase": "supabase",
+    "frontend": "npm run dev --prefix frontend",
+    "frontend:build": "npm run build --prefix frontend"
+  },
+  "dependencies": {
+    "@clerk/backend": "^3.25.0",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.8",
+    "express": "^5.3.0",
+    "helmet": "^8.3.0",
+    "pg": "^8.23.1",
+    "standardwebhooks": "^1.0.0"
+  }
+}
