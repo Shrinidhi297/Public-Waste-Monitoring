@@ -9,19 +9,19 @@ import { ShieldCheck, CheckCircle2, XCircle, UserPlus, MapPin, Eye, FileText, Ar
 import { InteractiveHoverButton } from '@/components/ui/interactive-hover-button';
 
 export function AdminVerification({ embedded = false }: { embedded?: boolean } = {}) {
-  const { reports, scheduleCollection, verifyCollection, rejectProof, deleteReport, wards } = useReports();
-  const { activeWardId, setActiveWardId, userName } = useAuthRole();
+  const { reports, scheduleCollection, verifyCollection, rejectProof, deleteReport } = useReports();
+  const { userName } = useAuthRole();
 
-  const wardReports = reports;
+  const allReports = reports;
 
   // Group by stage
-  const reportedQueue = wardReports.filter((r) => r.ui_state === 'Reported');
-  const assignedQueue = wardReports.filter((r) => r.ui_state === 'Assigned');
-  const proofQueue = wardReports.filter((r) => r.ui_state === 'Proof uploaded');
-  const verifiedQueue = wardReports.filter((r) => r.ui_state === 'Verified');
+  const reportedQueue = allReports.filter((r) => r.ui_state === 'Reported');
+  const assignedQueue = allReports.filter((r) => r.ui_state === 'Assigned');
+  const proofQueue = allReports.filter((r) => r.ui_state === 'Proof uploaded');
+  const verifiedQueue = allReports.filter((r) => r.ui_state === 'Verified');
 
   const [selectedReport, setSelectedReport] = useState<WasteReport | null>(
-    proofQueue[0] || reportedQueue[0] || wardReports[0] || null
+    proofQueue[0] || reportedQueue[0] || allReports[0] || null
   );
 
   const [rejectionReason, setRejectionReason] = useState<string>('Incomplete cleanup; refuse debris still visible on the perimeter.');
@@ -121,7 +121,7 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
               Collection verification
             </h1>
             <p className="text-xs text-muted">
-              {userName} — Ward Boundary: <strong className="text-ink">Ward 1 (North Quarter)</strong>
+              {userName} — Global Municipal Audit & Verification
             </p>
           </div>
         </div>
@@ -143,10 +143,10 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
-        {/* Left Column: Ward Queue Grouped by Stage (5 cols) */}
+        {/* Left Column: Verification Queue Grouped by Stage (5 cols) */}
         <div className="lg:col-span-5 space-y-5">
           <h2 className="font-headline font-bold text-lg text-ink">
-            Ward queue by stage
+            Verification queue by stage
           </h2>
 
           {/* Section: Needs Verification */}
@@ -436,7 +436,7 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
           ) : (
             <div className="p-12 text-center rounded-panel border border-line glass-panel">
               <p className="text-sm text-muted">
-                Select a record from the ward queue to inspect before/after photos and audit trail.
+                Select a record from the queue to inspect before/after photos and audit trail.
               </p>
             </div>
           )}

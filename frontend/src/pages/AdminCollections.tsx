@@ -8,13 +8,13 @@ import { InteractiveHoverButton } from '@/components/ui/interactive-hover-button
 
 export function AdminCollections({ embedded = false }: { embedded?: boolean } = {}) {
   const { reports, uploadProof } = useReports();
-  const { activeWardId, userName } = useAuthRole();
+  const { userName } = useAuthRole();
 
-  const wardReports = reports;
-  const assignedStops = wardReports.filter((r) => r.ui_state === 'Assigned');
-  const completedStops = wardReports.filter((r) => r.ui_state === 'Proof uploaded' || r.ui_state === 'Verified');
+  const allReports = reports;
+  const assignedStops = allReports.filter((r) => r.ui_state === 'Assigned');
+  const completedStops = allReports.filter((r) => r.ui_state === 'Proof uploaded' || r.ui_state === 'Verified');
 
-  const [selectedReport, setSelectedReport] = useState<WasteReport | null>(assignedStops[0] || wardReports[0] || null);
+  const [selectedReport, setSelectedReport] = useState<WasteReport | null>(assignedStops[0] || allReports[0] || null);
   const [proofPhoto, setProofPhoto] = useState<string>('https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?auto=format&fit=crop&w=600&q=80');
   const [proofNotes, setProofNotes] = useState<string>('Emptied 240L receptacle and swept perimeter pavement clean.');
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -102,7 +102,7 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
               Collection operations
             </h1>
             <p className="text-xs text-muted">
-              {userName} — Ward Boundary: <strong className="text-ink">Ward 1 (North Quarter)</strong>
+              {userName} — Global Municipal Collection Operations
             </p>
           </div>
         </div>
@@ -123,7 +123,7 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
         {/* Left Column: Assigned Stops List (5 cols) */}
         <div className="lg:col-span-5 space-y-4">
           <h2 className="font-headline font-bold text-lg text-ink">
-            Assigned stops in your ward
+            Assigned collection stops
           </h2>
 
           {assignedStops.length === 0 ? (

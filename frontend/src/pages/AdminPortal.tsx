@@ -13,7 +13,6 @@ import {
   RefreshCw,
   Search,
   Filter,
-  Layers,
   Database,
   Activity,
   AlertTriangle,
@@ -26,26 +25,24 @@ import { AdminVerification } from './AdminVerification';
 import { AdminCollections } from './AdminCollections';
 
 export function AdminPortal() {
-  const { reports, wards, assignToDriver, verifyCollection, deleteReport } = useReports();
-  const { userName, userEmail, role, activeWardId, setActiveWardId } = useAuthRole();
+  const { reports, assignToDriver, verifyCollection, deleteReport } = useReports();
+  const { userName, userEmail, role } = useAuthRole();
 
-  const [selectedWardFilter, setSelectedWardFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [activeTab, setActiveTab] = useState<'reports' | 'verification' | 'collections' | 'personnel' | 'fleet'>('reports');
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Filter reports across all wards or specific ward
+  // Global filter across all reports (single unified Admin scope)
   const filteredReports = reports.filter((report) => {
-    const matchesWard = selectedWardFilter === 'all' || report.ward_id === selectedWardFilter;
     const matchesStatus = statusFilter === 'all' || report.ui_state === statusFilter;
     const matchesSearch =
       searchQuery === '' ||
       report.report_number.toLowerCase().includes(searchQuery.toLowerCase()) ||
       report.address_description.toLowerCase().includes(searchQuery.toLowerCase()) ||
       report.description.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesWard && matchesStatus && matchesSearch;
+    return matchesStatus && matchesSearch;
   });
 
   // KPI calculations
@@ -114,7 +111,7 @@ export function AdminPortal() {
                 Admin Operations & Governance Portal
               </h1>
               <p className="text-xs sm:text-sm text-muted">
-                Executive oversight across all municipal wards, driver fleet dispatches, and supervisor audits.
+                Executive oversight across all municipal operations, driver fleet dispatches, and verification audits.
               </p>
             </div>
           </div>
@@ -196,7 +193,7 @@ export function AdminPortal() {
         <div className="p-4 rounded-2xl glass-panel border border-line space-y-1">
           <span className="text-[11px] font-medium text-muted uppercase tracking-wider">Total Reports</span>
           <div className="font-headline font-extrabold text-2xl text-ink">{totalReports}</div>
-          <span className="text-[10px] text-muted">All municipal wards</span>
+          <span className="text-[10px] text-muted">All municipal reports</span>
         </div>
         <div className="p-4 rounded-2xl glass-panel border border-amber-500/30 bg-amber-500/5 space-y-1">
           <span className="text-[11px] font-medium text-amber-400 uppercase tracking-wider">Pending Pickup</span>
@@ -228,7 +225,7 @@ export function AdminPortal() {
       {/* TAB 1: ALL REPORTS MASTER TABLE */}
       {activeTab === 'reports' && (
         <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl glass-panel border border-line shadow-xl space-y-5">
-          {/* Controls: Search, Ward Filter, Status Filter */}
+          {/* Controls: Search & Status Filter */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2 flex-1 w-full sm:max-w-md">
               <div className="relative w-full">
@@ -244,23 +241,6 @@ export function AdminPortal() {
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
-              {/* Ward Filter */}
-              <div className="flex items-center gap-1.5 flex-1 sm:flex-initial">
-                <Layers className="w-3.5 h-3.5 text-muted shrink-0" />
-                <select
-                  value={selectedWardFilter}
-                  onChange={(e) => setSelectedWardFilter(e.target.value)}
-                  className="w-full sm:w-auto p-2 rounded-xl border border-line bg-panel text-ink text-xs focus:border-accent"
-                >
-                  <option value="all">All Wards (Global)</option>
-                  {wards.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
               {/* Status Filter */}
               <div className="flex items-center gap-1.5 flex-1 sm:flex-initial">
                 <Filter className="w-3.5 h-3.5 text-muted shrink-0" />
@@ -292,12 +272,7 @@ export function AdminPortal() {
                   className="p-4 rounded-2xl border border-line bg-glass/40 space-y-3"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-mono font-bold text-xs text-ink">{report.report_number}</span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-glass border border-line text-ink truncate">
-                        {report.ward_name || report.ward_id}
-                      </span>
-                    </div>
+                    <span className="font-mono font-bold text-xs text-ink">{report.report_number}</span>
                     <StateChip state={report.ui_state} size="sm" />
                   </div>
 
@@ -343,7 +318,6 @@ export function AdminPortal() {
               <thead className="bg-glass border-b border-line text-muted uppercase text-[10px] tracking-wider">
                 <tr>
                   <th className="py-3 px-4">Ticket</th>
-                  <th className="py-3 px-4">Ward</th>
                   <th className="py-3 px-4">Location & Details</th>
                   <th className="py-3 px-4">Current Stage</th>
                   <th className="py-3 px-4">Assigned Collector</th>
@@ -353,7 +327,7 @@ export function AdminPortal() {
               <tbody className="divide-y divide-line/40 font-normal">
                 {filteredReports.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-muted text-xs">
+                    <td colSpan={5} className="py-8 text-center text-muted text-xs">
                       No reports match the selected filters.
                     </td>
                   </tr>
@@ -362,11 +336,6 @@ export function AdminPortal() {
                     <tr key={report.id} className="hover:bg-glass/50 transition-colors">
                       <td className="py-3 px-4 font-mono font-bold text-ink">
                         {report.report_number}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-glass border border-line text-ink">
-                          {report.ward_name || report.ward_id}
-                        </span>
                       </td>
                       <td className="py-3 px-4 max-w-xs">
                         <div className="font-semibold text-ink truncate">{report.address_description}</div>
@@ -472,7 +441,7 @@ export function AdminPortal() {
         </div>
       )}
 
-      {/* TAB 3: WARD TELEMETRY & FLEET */}
+      {/* TAB 5: MUNICIPAL TELEMETRY & FLEET */}
       {activeTab === 'fleet' && (
         <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl glass-panel border border-line shadow-xl space-y-6">
           <div className="space-y-1">
@@ -490,7 +459,7 @@ export function AdminPortal() {
               </div>
               <div className="text-xs text-muted space-y-1">
                 <div>Driver: <strong className="text-ink">Rajesh M.</strong></div>
-                <div>Sector: <strong className="text-ink">Ward 1 (North Quarter)</strong></div>
+                <div>Zone: <strong className="text-ink">North Quarter</strong></div>
                 <div>Capacity: <strong className="text-ink">68% Full</strong></div>
               </div>
             </div>
@@ -504,7 +473,7 @@ export function AdminPortal() {
               </div>
               <div className="text-xs text-muted space-y-1">
                 <div>Driver: <strong className="text-ink">Kiran P.</strong></div>
-                <div>Sector: <strong className="text-ink">Ward 2 (Commercial Hub)</strong></div>
+                <div>Zone: <strong className="text-ink">Commercial Hub</strong></div>
                 <div>Capacity: <strong className="text-ink">42% Full</strong></div>
               </div>
             </div>
