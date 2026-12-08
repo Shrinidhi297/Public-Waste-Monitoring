@@ -475,11 +475,25 @@ export const api = {
       }
     }
 
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        api.getReports().then((fresh) => notifySubscribers(fresh));
+      }
+    };
+    if (typeof document !== 'undefined' && subscribers.size === 1) {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+
     return () => {
       subscribers.delete(callback);
-      if (subscribers.size === 0 && reportsChannel) {
-        supabase.removeChannel(reportsChannel);
-        reportsChannel = null;
+      if (subscribers.size === 0) {
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', handleVisibility);
+        }
+        if (reportsChannel) {
+          supabase.removeChannel(reportsChannel);
+          reportsChannel = null;
+        }
       }
     };
   },
@@ -529,7 +543,9 @@ export const api = {
       }
 
       const { data, error } = await query;
-      if (!error && data && data.length > 0) {
+      if (error) {
+        console.error('[Supabase] getReports query failed:', error.message);
+      } else if (Array.isArray(data)) {
         const formatted: WasteReport[] = data.map((r: any) => ({
           id: r.id,
           report_number: r.report_number,
@@ -647,14 +663,19 @@ export const api = {
         .select()
         .single();
 
-      if (!error && data) {
+      if (error) {
+        console.error('[Supabase] waste_reports insert failed:', error.message, error.details);
+      } else if (data) {
         // Record in status history
-        await supabase.from('report_status_history').insert({
+        const { error: histErr } = await supabase.from('report_status_history').insert({
           report_id: newReport.id,
           previous_status: null,
           new_status: 'submitted',
           reason: 'Initial citizen submission',
         });
+        if (histErr) {
+          console.warn('[Supabase] report_status_history insert warning:', histErr.message);
+        }
       }
     } catch (e) {
       console.warn('[Supabase] Failed inserting report remotely, using local state', e);
@@ -1203,7 +1224,7 @@ export const api = {
     };
 
     try {
-      await supabase.from('notifications').insert({
+      const { error } = await supabase.from('notifications').insert({
         id: created.id,
         recipient_id: created.recipient_id,
         recipient_role: created.recipient_role,
@@ -1214,6 +1235,9 @@ export const api = {
         is_read: false,
         created_at: created.created_at,
       });
+      if (error) {
+        console.error('[Supabase] dispatchNotification insert failed:', error.message, error.details);
+      }
     } catch (e) {
       console.warn('[Supabase] dispatchNotification remote insert error', e);
     }
@@ -1262,7 +1286,7 @@ export const api = {
 
         notifsChannelScopeKey = scopeKey;
         notifsChannel = supabase
-          .channel(`public:notifications:${scopeKey}`)
+          .channel(`public:notifications:${scopeKey}:${Date.now()}`)
           .on(
             'postgres_changes',
             { event: 'INSERT', schema: 'public', table: 'notifications', filter },

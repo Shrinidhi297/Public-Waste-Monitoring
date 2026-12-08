@@ -5,7 +5,7 @@ import { useAuthRole } from '../hooks/useAuthRole';
 import { playDongSound, isSoundEnabled, setSoundEnabled } from '../lib/sound';
 
 export function NotificationBell() {
-  const { role, userId } = useAuthRole();
+  const { role, userId, isLoaded } = useAuthRole();
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [isOpen, setIsOpen] = useState<boolean>(false);
@@ -36,6 +36,8 @@ export function NotificationBell() {
   };
 
   useEffect(() => {
+    if (!isLoaded) return;
+
     let toastTimer: ReturnType<typeof setTimeout> | null = null;
     setNotifications([]);
     setUnreadCount(0);
@@ -77,12 +79,21 @@ export function NotificationBell() {
     };
     document.addEventListener('mousedown', handleClickOutside);
 
+    // Refresh on tab focus / visibility return (recovers from mobile sleep)
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshNotifications();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
     return () => {
       if (toastTimer) clearTimeout(toastTimer);
       unsubscribe();
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [effectiveRole, userId]);
+  }, [effectiveRole, userId, isLoaded]);
 
   const handleMarkRead = async (id: string) => {
     await api.markNotificationRead(id, userId, effectiveRole);
@@ -170,7 +181,12 @@ export function NotificationBell() {
 
       {/* Bell Icon Button */}
       <button
-        onClick={() => setIsOpen((prev) => !prev)}
+        onClick={() => {
+          setIsOpen((prev) => {
+            if (!prev) refreshNotifications();
+            return !prev;
+          });
+        }}
         className={`relative p-2 rounded-xl transition-all border ${
           isOpen
             ? 'bg-accent/15 border-accent text-accent shadow-[0_0_15px_rgba(20,184,138,0.25)]'

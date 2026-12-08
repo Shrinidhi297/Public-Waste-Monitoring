@@ -1,14 +1,14 @@
 -- ==============================================================================
 -- Public Waste Collection Monitoring System
--- Complete Supabase Schema & Seed Script
+-- Complete Supabase Schema & Seed Script (Idempotent — Safe for Fresh & Existing DBs)
 -- Project: https://klhjuxagleclldvfqhob.supabase.co
 -- ==============================================================================
 -- Instructions:
 -- 1. Open your Supabase Dashboard: https://supabase.com/dashboard/project/klhjuxagleclldvfqhob
 -- 2. Go to "SQL Editor" in the left sidebar.
 -- 3. Click "New Query", paste this entire script, and click "Run".
--- 4. All tables, RLS policies, Realtime publications, and initial seed data
---    will be configured instantly.
+-- 4. All tables, columns, RLS policies, Realtime publications, scoped RPCs,
+--    and initial seed data will be configured/repaired instantly.
 -- ==============================================================================
 
 -- 1. EXTENSIONS
@@ -16,14 +16,14 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- 2. WARDS TABLE
 CREATE TABLE IF NOT EXISTS public.wards (
-  id           TEXT         PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  ward_number  INTEGER      NOT NULL UNIQUE CHECK (ward_number > 0),
-  name         VARCHAR(100) NOT NULL,
-  zone_name    VARCHAR(100) NOT NULL,
-  description  TEXT,
+  id            TEXT         PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  ward_number   INTEGER      NOT NULL UNIQUE CHECK (ward_number > 0),
+  name          VARCHAR(100) NOT NULL,
+  zone_name     VARCHAR(100) NOT NULL,
+  description   TEXT,
   supervisor_id TEXT,
-  created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-  updated_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+  created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  updated_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
 -- 3. PROFILES TABLE
@@ -136,9 +136,9 @@ CREATE TABLE IF NOT EXISTS public.collection_assignments (
   id              TEXT        PRIMARY KEY DEFAULT gen_random_uuid()::text,
   assignment_code VARCHAR(50) NOT NULL UNIQUE,
   report_id       TEXT        REFERENCES public.waste_reports(id) ON DELETE CASCADE,
-  bin_id          TEXT        REFERENCES public.bins(id) ON DELETE SET NULL,
-  vehicle_id      TEXT        REFERENCES public.collection_vehicles(id) ON DELETE SET NULL,
-  driver_id       TEXT        REFERENCES public.profiles(id) ON DELETE SET NULL,
+  bin_id          TEXT,
+  vehicle_id      TEXT,
+  driver_id       TEXT,
   assigned_by     TEXT,
   scheduled_date  DATE        NOT NULL DEFAULT CURRENT_DATE,
   status          VARCHAR(20) NOT NULL DEFAULT 'assigned'
@@ -194,22 +194,161 @@ CREATE TABLE IF NOT EXISTS public.supervisor_ward_assignments (
 );
 
 -- ==============================================================================
--- ROW LEVEL SECURITY (RLS) POLICIES
--- Enables open read/write access for the client anon key so the frontend works
--- instantly without permission errors.
+-- SCHEMA UPGRADE & REPAIR FOR EXISTING DATABASES
+-- Safely ensures all required columns exist, converts any legacy UUID IDs to TEXT
+-- (so Clerk user_... IDs and frontend rep-.../admin-01 IDs never fail), removes
+-- brittle FK/check blocks, and quarantines legacy unscoped notifications.
 -- ==============================================================================
-
 DO $$
 DECLARE
-  tbl text;
+  r RECORD;
+  has_uuid_ids BOOLEAN := FALSE;
+BEGIN
+  SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name IN (
+        'wards', 'profiles', 'waste_categories', 'bins', 'collection_vehicles',
+        'waste_reports', 'report_status_history', 'collection_assignments',
+        'collection_records', 'notifications', 'supervisor_ward_assignments'
+      )
+      AND data_type = 'uuid'
+  ) INTO has_uuid_ids;
+
+  -- Drop foreign keys that block TEXT conversion or Clerk/frontend string IDs
+  FOR r IN
+    SELECT tc.table_name, tc.constraint_name
+    FROM information_schema.table_constraints tc
+    WHERE tc.table_schema = 'public'
+      AND tc.constraint_type = 'FOREIGN KEY'
+      AND (
+        has_uuid_ids
+        OR tc.table_name IN ('notifications', 'waste_reports', 'collection_assignments')
+      )
+  LOOP
+    EXECUTE format('ALTER TABLE public.%I DROP CONSTRAINT IF EXISTS %I;', r.table_name, r.constraint_name);
+  END LOOP;
+
+  -- Convert any legacy UUID columns to TEXT while preserving all existing UUID data
+  FOR r IN
+    SELECT table_name, column_name
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name IN (
+        'wards', 'profiles', 'waste_categories', 'bins', 'collection_vehicles',
+        'waste_reports', 'report_status_history', 'collection_assignments',
+        'collection_records', 'notifications', 'supervisor_ward_assignments'
+      )
+      AND data_type = 'uuid'
+  LOOP
+    EXECUTE format('ALTER TABLE public.%I ALTER COLUMN %I DROP DEFAULT;', r.table_name, r.column_name);
+    EXECUTE format('ALTER TABLE public.%I ALTER COLUMN %I TYPE TEXT USING %I::text;', r.table_name, r.column_name, r.column_name);
+    IF r.column_name = 'id' THEN
+      EXECUTE format('ALTER TABLE public.%I ALTER COLUMN id SET DEFAULT gen_random_uuid()::text;', r.table_name);
+    END IF;
+  END LOOP;
+
+  -- Drop restrictive legacy check constraints that might reject valid statuses/roles/types
+  FOR r IN
+    SELECT tc.table_name, tc.constraint_name
+    FROM information_schema.table_constraints tc
+    WHERE tc.table_schema = 'public'
+      AND tc.table_name IN ('waste_reports', 'notifications', 'profiles')
+      AND tc.constraint_type = 'CHECK'
+  LOOP
+    EXECUTE format('ALTER TABLE public.%I DROP CONSTRAINT IF EXISTS %I;', r.table_name, r.constraint_name);
+  END LOOP;
+END $$;
+
+-- Ensure all columns required by the frontend & API exist on waste_reports
+ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS reporter_id TEXT;
+ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS reporter_name VARCHAR(100) DEFAULT 'Citizen Reporter';
+ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS ward_name VARCHAR(100);
+ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS category_name VARCHAR(100);
+ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS ui_state VARCHAR(30) NOT NULL DEFAULT 'Reported';
+ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS driver_id TEXT;
+ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS driver_name VARCHAR(100);
+ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS proof_photo_url TEXT;
+ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS proof_notes TEXT;
+ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS proof_submitted_at TIMESTAMPTZ;
+ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
+ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS verification_notes TEXT;
+ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS audit_trail JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;
+ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+
+ALTER TABLE public.waste_reports
+  ADD CONSTRAINT chk_waste_reports_status
+  CHECK (status IN ('submitted', 'verified', 'assigned', 'in_progress', 'completed', 'resolved', 'rejected'));
+
+-- Ensure all columns required by the frontend & API exist on notifications
+ALTER TABLE public.notifications ADD COLUMN IF NOT EXISTS recipient_role VARCHAR(30);
+ALTER TABLE public.notifications ADD COLUMN IF NOT EXISTS report_id TEXT;
+ALTER TABLE public.notifications ADD COLUMN IF NOT EXISTS entity_type VARCHAR(50);
+ALTER TABLE public.notifications ADD COLUMN IF NOT EXISTS entity_id TEXT;
+ALTER TABLE public.notifications ADD COLUMN IF NOT EXISTS read_at TIMESTAMPTZ;
+
+-- Consolidate existing profiles & notifications roles and quarantine legacy unscoped rows
+UPDATE public.profiles
+SET role = 'admin', updated_at = NOW()
+WHERE role IN ('driver', 'supervisor');
+
+ALTER TABLE public.profiles
+  ADD CONSTRAINT chk_profiles_role
+  CHECK (role IN ('citizen', 'admin'));
+
+UPDATE public.notifications
+SET recipient_role = 'admin'
+WHERE recipient_role IN ('driver', 'supervisor')
+   OR recipient_id IN ('admin-01', 'prof-admin-01', 'prof-sup-01');
+
+UPDATE public.notifications n
+SET recipient_role = COALESCE(p.role, 'legacy_unscoped')
+FROM public.profiles p
+WHERE n.recipient_role IS NULL
+  AND n.recipient_id::text = p.id::text;
+
+UPDATE public.notifications
+SET recipient_role = 'legacy_unscoped'
+WHERE recipient_role IS NULL
+   OR length(trim(recipient_id::text)) = 0
+   OR recipient_id::text IN ('citizen-01', 'all', 'broadcast', 'legacy-unscoped');
+
+ALTER TABLE public.notifications ALTER COLUMN recipient_role SET DEFAULT 'citizen';
+ALTER TABLE public.notifications ALTER COLUMN recipient_role SET NOT NULL;
+ALTER TABLE public.notifications
+  ADD CONSTRAINT chk_notifications_recipient_nonempty
+  CHECK (length(trim(recipient_id)) > 0);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_recipient_id_role
+  ON public.notifications (recipient_id, recipient_role, created_at DESC);
+
+-- ==============================================================================
+-- ROW LEVEL SECURITY (RLS) POLICIES
+-- Drops any stale restrictive policies and enables clean access for frontend
+-- anon/authenticated clients; per-user notification scoping is enforced via RPCs
+-- and recipient_id / recipient_role queries.
+-- ==============================================================================
+DO $$
+DECLARE
+  tbl RECORD;
+  pol RECORD;
 BEGIN
   FOR tbl IN
     SELECT tablename FROM pg_tables
     WHERE schemaname = 'public'
   LOOP
-    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY;', tbl);
-    EXECUTE format('DROP POLICY IF EXISTS "allow_anon_all" ON public.%I;', tbl);
-    EXECUTE format('CREATE POLICY "allow_anon_all" ON public.%I FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);', tbl);
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY;', tbl.tablename);
+    FOR pol IN
+      SELECT policyname FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = tbl.tablename
+    LOOP
+      EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I;', pol.policyname, tbl.tablename);
+    END LOOP;
+    EXECUTE format(
+      'CREATE POLICY "allow_anon_all" ON public.%I FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);',
+      tbl.tablename
+    );
   END LOOP;
 END $$;
 
@@ -218,7 +357,10 @@ GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
 GRANT ALL ON ALL ROUTINES IN SCHEMA public TO anon, authenticated;
 
--- Scoped Notification RPCs: enforce per-user / admin recipient isolation at DB level
+-- ==============================================================================
+-- SCOPED NOTIFICATION RPCs
+-- Enforce per-user & admin recipient isolation at the database layer.
+-- ==============================================================================
 CREATE OR REPLACE FUNCTION public.get_scoped_notifications(
   p_user_id TEXT,
   p_role TEXT DEFAULT 'citizen',
@@ -346,13 +488,22 @@ BEGIN
 END;
 $$;
 
+GRANT EXECUTE ON FUNCTION public.get_scoped_notifications(TEXT, TEXT, BOOLEAN) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.mark_scoped_notification_read(TEXT, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.mark_all_scoped_notifications_read(TEXT, TEXT) TO anon, authenticated;
+
 -- ==============================================================================
--- REALTIME PUBLICATIONS
--- Allow live websocket broadcasts on key operational tables
+-- REALTIME PUBLICATIONS & REPLICA IDENTITY
+-- Ensures Realtime postgres_changes filters (e.g. recipient_role=eq.admin) fire
+-- reliably with all row columns included.
 -- ==============================================================================
+ALTER TABLE public.waste_reports REPLICA IDENTITY FULL;
+ALTER TABLE public.notifications REPLICA IDENTITY FULL;
+ALTER TABLE public.bins REPLICA IDENTITY FULL;
+ALTER TABLE public.collection_assignments REPLICA IDENTITY FULL;
+
 DO $$
 BEGIN
-  -- Enable realtime publication if not already added
   BEGIN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.waste_reports;
   EXCEPTION WHEN duplicate_object THEN NULL;
@@ -430,7 +581,7 @@ ON CONFLICT (id) DO UPDATE SET
 -- 3. PROFILES
 INSERT INTO public.profiles (id, clerk_user_id, email, full_name, role, ward_id)
 VALUES
-  ('prof-admin-01', 'user_admin_01', 'admin@municipal.gov', 'Municipal Administrator', 'admin', 'ward-01'),
+  ('prof-admin-01', 'user_admin_01', 'sngangur123@gmail.com', 'Municipal Administrator', 'admin', 'ward-01'),
   ('prof-sup-01',   'user_sup_01',   'supervisor.sunita@municipal.gov', 'Supervisor Sunita', 'admin', 'ward-01'),
   ('prof-drv-01',   'user_drv_01',   'driver.rajesh@municipal.gov', 'Rajesh M. (Truck #04)', 'admin', 'ward-01'),
   ('prof-drv-02',   'user_drv_02',   'driver.kiran@municipal.gov', 'Kiran P. (Truck #07)', 'admin', 'ward-02'),
@@ -651,4 +802,3 @@ VALUES
   ('notif-2', 'admin-01', 'admin', 'rep-102', 'New Pickup Task', 'New pickup task at Grand Boulevard, Metro Pillar 14.', 'TASK_ASSIGNED', false, NOW() - INTERVAL '40 minutes'),
   ('notif-3', 'admin-01', 'admin', 'rep-101', 'New Dustbin Report', 'New dustbin report from Citizen at Plaza West Civic Receptacle.', 'NEW_REPORT', false, NOW() - INTERVAL '65 minutes')
 ON CONFLICT (id) DO NOTHING;
-
