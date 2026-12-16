@@ -140,7 +140,7 @@ export function NotificationBell() {
       case 'TASK_COMPLETED':
         return {
           icon: '✨',
-          label: 'Cleaned',
+          label: 'Completed & Verified',
           bg: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
         };
       default:

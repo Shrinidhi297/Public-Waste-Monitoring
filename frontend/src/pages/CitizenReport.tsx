@@ -4,6 +4,7 @@ import { useReports } from '../hooks/useReports';
 import { useAuthRole } from '../hooks/useAuthRole';
 import { api } from '../lib/api';
 import { playDongSound } from '../lib/sound';
+import { PREDEFINED_MESSAGES } from '../lib/constants';
 import {
   MapPin,
   Camera,
@@ -168,7 +169,7 @@ export function CitizenReport() {
 
       setDescription('');
       playDongSound();
-      setToastMessage('Report submitted successfully! Collectors and admins have been notified.');
+      setToastMessage(PREDEFINED_MESSAGES.reportSubmitted);
       setTimeout(() => setToastMessage(null), 4500);
     } catch (err: any) {
       alert(err.message || 'Failed to submit report. Please check your connection.');

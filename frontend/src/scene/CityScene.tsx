@@ -40,6 +40,28 @@ function getResponsiveCityOffsetX(width: number): number {
   return 5.6;
 }
 
+function isMobileViewport() {
+  if (typeof window === 'undefined') return false;
+  return window.matchMedia('(max-width: 767px), (pointer: coarse) and (max-width: 1024px)').matches;
+}
+
+function MobileCityBackdrop() {
+  return (
+    <div
+      aria-hidden="true"
+      className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
+      style={{
+        background:
+          'radial-gradient(circle at 78% 18%, rgba(75, 227, 138, 0.13), transparent 28%), radial-gradient(circle at 15% 78%, rgba(20, 122, 75, 0.18), transparent 32%), linear-gradient(145deg, #06140f 0%, #071b13 52%, #0d3425 100%)',
+      }}
+    >
+      <div className="absolute -right-24 top-24 h-72 w-72 rounded-full border border-accent/20 opacity-60" />
+      <div className="absolute -left-32 bottom-24 h-80 w-80 rounded-full border border-accent/10 opacity-50" />
+      <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/20 to-transparent" />
+    </div>
+  );
+}
+
 export function CityScene({ forcedState = null }: CitySceneProps) {
   const location = useLocation();
   const isLandingPage = location.pathname === '/';
@@ -49,9 +71,7 @@ export function CityScene({ forcedState = null }: CitySceneProps) {
   const { closeCard, getLiveCounts, totalActiveBins } = useBoardInteraction();
   const liveCounts = getLiveCounts(forcedState);
 
-  const [isMobileDevice, setIsMobileDevice] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : false
-  );
+  const [isMobileDevice, setIsMobileDevice] = useState<boolean>(isMobileViewport);
 
   const [cityOffsetX, setCityOffsetX] = useState<number>(() => {
     if (typeof window === 'undefined') return 0;
@@ -62,7 +82,7 @@ export function CityScene({ forcedState = null }: CitySceneProps) {
     setHasWebGL(checkWebGLSupport());
 
     const handleResize = () => {
-      setIsMobileDevice(window.innerWidth < 768);
+      setIsMobileDevice(isMobileViewport());
       setCityOffsetX(getResponsiveCityOffsetX(window.innerWidth));
     };
 
@@ -78,6 +98,19 @@ export function CityScene({ forcedState = null }: CitySceneProps) {
       window.removeEventListener('resize', handleResize);
     };
   }, []);
+
+  if (isMobileDevice) {
+    return (
+      <>
+        <MobileCityBackdrop />
+        <SceneHUD
+          counts={liveCounts}
+          activeForcedState={forcedState}
+          totalActiveBins={totalActiveBins}
+        />
+      </>
+    );
+  }
 
   if (!hasWebGL) {
     return <CityPosterFallback />;

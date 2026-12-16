@@ -4,7 +4,7 @@
  * Features automatic resilient fallback to local storage if remote tables are not yet initialized.
  */
 
-import { BinState, UserRole } from './constants';
+import { BinState, UserRole, PREDEFINED_MESSAGES } from './constants';
 import { supabase } from './supabaseClient';
 
 export interface Ward {
@@ -1035,8 +1035,8 @@ export const api = {
     await notifyReportStatusRecipients({
       reportId: target.id,
       reporterId,
-      titleForReporter: 'Dustbin Cleaned',
-      messageForReporter: `Your reported dustbin at ${target.address_description} has been cleaned.`,
+      titleForReporter: 'Report Completed & Verified',
+      messageForReporter: PREDEFINED_MESSAGES.collectionVerified,
       titleForAdmin: 'Pickup Task Completed',
       messageForAdmin: `Dustbin at ${target.address_description} has been cleaned and verified.`,
       type: 'TASK_COMPLETED',

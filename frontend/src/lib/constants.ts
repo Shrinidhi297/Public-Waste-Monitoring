@@ -7,6 +7,14 @@ export type BinState = 'Reported' | 'Assigned' | 'Proof uploaded' | 'Verified';
 
 export type UserRole = 'citizen' | 'admin';
 
+// Fixed user-facing messages used by the web app and Web2APK wrapper.
+export const PREDEFINED_MESSAGES = {
+  reportSubmitted:
+    'Your report has been submitted successfully. Our municipal team will review it shortly.',
+  collectionVerified:
+    'Your report has been completed and verified successfully. Thank you for helping keep the city clean.',
+} as const;
+
 export interface StateConfig {
   name: BinState;
   color: string;
