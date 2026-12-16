@@ -27,9 +27,9 @@ export interface WasteCategory {
 export interface WasteReport {
   id: string;
   report_number: string;
-  ward_id: string;
+  ward_id?: string;
   ward_name?: string;
-  category_id: string;
+  category_id?: string;
   category_name?: string;
   bin_id?: string;
   latitude: number;
@@ -110,8 +110,141 @@ export const INITIAL_CATEGORIES: WasteCategory[] = [
 ];
 
 const STORAGE_KEY = 'pwm_municipal_reports_v2';
+const PENDING_REPORTS_STORAGE_KEY = 'pwm_pending_sync_reports_v1';
 const NOTIFICATIONS_STORAGE_KEY = 'pwm_notifications_v4';
 const LEGACY_SHARED_RECIPIENTS = new Set(['citizen-01', 'all', 'broadcast', 'legacy-unscoped', '']);
+
+function loadPendingSyncReports(): WasteReport[] {
+  try {
+    const raw = localStorage.getItem(PENDING_REPORTS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    }
+  } catch {
+    // ignore storage read error
+  }
+  return [];
+}
+
+function savePendingSyncReports(reports: WasteReport[]) {
+  try {
+    if (reports.length === 0) {
+      localStorage.removeItem(PENDING_REPORTS_STORAGE_KEY);
+    } else {
+      localStorage.setItem(PENDING_REPORTS_STORAGE_KEY, JSON.stringify(reports));
+    }
+  } catch {
+    // ignore storage write error
+  }
+}
+
+async function insertReportToSupabase(newReport: WasteReport): Promise<boolean> {
+  try {
+    let { data, error } = await supabase
+      .from('waste_reports')
+      .insert({
+        id: newReport.id,
+        report_number: newReport.report_number,
+        reporter_id: newReport.reporter_id || null,
+        category_id: newReport.category_id || null,
+        category_name: newReport.category_name || null,
+        latitude: newReport.latitude,
+        longitude: newReport.longitude,
+        address_description: newReport.address_description,
+        description: newReport.description,
+        photo_url: newReport.photo_url,
+        priority: newReport.priority,
+        status: newReport.status,
+        ui_state: newReport.ui_state,
+        audit_trail: newReport.audit_trail,
+        created_at: newReport.created_at,
+        updated_at: newReport.updated_at,
+      })
+      .select()
+      .single();
+
+    if (error) {
+      console.warn('[Supabase] Full waste_reports insert failed, retrying core columns:', error.message);
+      const corePayload = {
+        id: newReport.id,
+        report_number: newReport.report_number,
+        reporter_id: newReport.reporter_id || null,
+        category_id: newReport.category_id || null,
+        latitude: newReport.latitude,
+        longitude: newReport.longitude,
+        address_description: newReport.address_description,
+        description: newReport.description,
+        photo_url: newReport.photo_url,
+        priority: newReport.priority,
+        status: newReport.status,
+        created_at: newReport.created_at,
+        updated_at: newReport.updated_at,
+      };
+      const retryCore = await supabase.from('waste_reports').insert(corePayload).select().single();
+      data = retryCore.data;
+      error = retryCore.error;
+
+      if (error) {
+        console.warn('[Supabase] Core waste_reports insert failed, retrying without optional FKs:', error.message);
+        const retryNoRefs = await supabase
+          .from('waste_reports')
+          .insert({
+            ...corePayload,
+            category_id: null,
+          })
+          .select()
+          .single();
+        data = retryNoRefs.data;
+        error = retryNoRefs.error;
+
+        if (error) {
+          console.warn('[Supabase] Retry without category FK failed, retrying minimal required columns:', error.message);
+          const retryMinimal = await supabase
+            .from('waste_reports')
+            .insert({
+              id: newReport.id,
+              report_number: newReport.report_number,
+              latitude: newReport.latitude,
+              longitude: newReport.longitude,
+              address_description: newReport.address_description,
+              description: newReport.description,
+              photo_url: newReport.photo_url,
+              priority: newReport.priority,
+              status: newReport.status,
+              created_at: newReport.created_at,
+              updated_at: newReport.updated_at,
+            })
+            .select()
+            .single();
+          data = retryMinimal.data;
+          error = retryMinimal.error;
+        }
+      }
+    }
+
+    if (error) {
+      console.error('[Supabase] waste_reports insert failed:', error.message, error.details);
+      return false;
+    }
+
+    if (data) {
+      const { error: histErr } = await supabase.from('report_status_history').insert({
+        report_id: newReport.id,
+        previous_status: null,
+        new_status: 'submitted',
+        reason: 'Initial citizen submission',
+      });
+      if (histErr) {
+        console.warn('[Supabase] report_status_history insert warning:', histErr.message);
+      }
+      return true;
+    }
+  } catch (e) {
+    console.warn('[Supabase] Failed inserting report remotely, keeping pending local copy', e);
+  }
+  return false;
+}
 
 export function isNotificationForUser(
   notif: Partial<AppNotification> | null | undefined,
@@ -171,8 +304,6 @@ function loadStoredReports(): WasteReport[] {
     {
       id: 'rep-101',
       report_number: 'REP-202610-0101',
-      ward_id: 'ward-01',
-      ward_name: 'Ward 1 — North Quarter',
       category_id: 'cat-01',
       category_name: 'General Municipal',
       bin_id: 'bin-01',
@@ -200,8 +331,6 @@ function loadStoredReports(): WasteReport[] {
     {
       id: 'rep-102',
       report_number: 'REP-202610-0102',
-      ward_id: 'ward-01',
-      ward_name: 'Ward 1 — North Quarter',
       category_id: 'cat-02',
       category_name: 'Organic & Green Waste',
       bin_id: 'bin-02',
@@ -238,8 +367,6 @@ function loadStoredReports(): WasteReport[] {
     {
       id: 'rep-103',
       report_number: 'REP-202610-0103',
-      ward_id: 'ward-02',
-      ward_name: 'Ward 2 — Central Promenade',
       category_id: 'cat-03',
       category_name: 'Dry Recyclables',
       bin_id: 'bin-03',
@@ -286,8 +413,6 @@ function loadStoredReports(): WasteReport[] {
     {
       id: 'rep-104',
       report_number: 'REP-202610-0104',
-      ward_id: 'ward-03',
-      ward_name: 'Ward 3 — South Harbor',
       category_id: 'cat-01',
       category_name: 'General Municipal',
       bin_id: 'bin-04',
@@ -381,8 +506,60 @@ const notificationListeners: Set<ScopedNotificationSubscriber> = new Set();
 
 // Active realtime channel tracking
 let reportsChannel: any = null;
+let reportsPollTimer: ReturnType<typeof setInterval> | null = null;
+let reportsVisibilityHandler: (() => void) | null = null;
 let notifsChannel: any = null;
 let notifsChannelScopeKey: string | null = null;
+
+function mapSupabaseReport(r: any): WasteReport {
+  return {
+    id: r.id,
+    report_number: r.report_number,
+    ward_id: r.ward_id,
+    ward_name: r.ward_name,
+    category_id: r.category_id,
+    category_name: r.category_name,
+    bin_id: r.bin_id,
+    latitude: Number(r.latitude),
+    longitude: Number(r.longitude),
+    address_description: r.address_description,
+    description: r.description,
+    photo_url: r.photo_url,
+    priority: r.priority || 'medium',
+    status: r.status,
+    ui_state:
+      r.ui_state ||
+      (r.status === 'completed'
+        ? 'Proof uploaded'
+        : r.status === 'verified' || r.status === 'resolved'
+        ? 'Verified'
+        : r.status === 'assigned' || r.status === 'in_progress'
+        ? 'Assigned'
+        : 'Reported'),
+    created_at: r.created_at,
+    updated_at: r.updated_at,
+    reporter_id: r.reporter_id,
+    driver_id: r.driver_id,
+    driver_name: r.driver_name,
+    proof_photo_url: r.proof_photo_url,
+    proof_notes: r.proof_notes,
+    proof_submitted_at: r.proof_submitted_at,
+    verified_at: r.verified_at,
+    verification_notes: r.verification_notes,
+    audit_trail: Array.isArray(r.audit_trail) ? r.audit_trail : [],
+  };
+}
+
+async function getReportForMutation(reportId: string): Promise<{ reports: WasteReport[]; target: WasteReport }> {
+  let reports = loadStoredReports();
+  let target = reports.find((r) => r.id === reportId);
+  if (!target) {
+    reports = await api.getReports();
+    target = reports.find((r) => r.id === reportId);
+  }
+  if (!target) throw new Error('Report not found');
+  return { reports, target };
+}
 
 async function resolveReportReporterId(reportId: string, localTarget?: WasteReport): Promise<string | undefined> {
   if (localTarget?.reporter_id && !LEGACY_SHARED_RECIPIENTS.has(localTarget.reporter_id)) {
@@ -475,20 +652,38 @@ export const api = {
       }
     }
 
-    const handleVisibility = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    // Background sync (handles WebSocket drops/sleep across mobile & desktop)
+    if (!reportsPollTimer) {
+      reportsPollTimer = setInterval(() => {
         api.getReports().then((fresh) => notifySubscribers(fresh));
+      }, 10000);
+    }
+
+    if (typeof window !== 'undefined' && !reportsVisibilityHandler) {
+      reportsVisibilityHandler = () => {
+        if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+          api.getReports().then((fresh) => notifySubscribers(fresh));
+        }
+      };
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', reportsVisibilityHandler);
       }
-    };
-    if (typeof document !== 'undefined' && subscribers.size === 1) {
-      document.addEventListener('visibilitychange', handleVisibility);
+      window.addEventListener('focus', reportsVisibilityHandler);
     }
 
     return () => {
       subscribers.delete(callback);
       if (subscribers.size === 0) {
-        if (typeof document !== 'undefined') {
-          document.removeEventListener('visibilitychange', handleVisibility);
+        if (reportsPollTimer) {
+          clearInterval(reportsPollTimer);
+          reportsPollTimer = null;
+        }
+        if (typeof window !== 'undefined' && reportsVisibilityHandler) {
+          if (typeof document !== 'undefined') {
+            document.removeEventListener('visibilitychange', reportsVisibilityHandler);
+          }
+          window.removeEventListener('focus', reportsVisibilityHandler);
+          reportsVisibilityHandler = null;
         }
         if (reportsChannel) {
           supabase.removeChannel(reportsChannel);
@@ -499,19 +694,8 @@ export const api = {
   },
 
   async getWards(): Promise<Ward[]> {
-    try {
-      const { data, error } = await supabase
-        .from('wards')
-        .select('*')
-        .order('ward_number', { ascending: true });
-
-      if (!error && data && data.length > 0) {
-        return data as Ward[];
-      }
-    } catch (e) {
-      console.warn('[Supabase] Falling back to default wards', e);
-    }
-    return INITIAL_WARDS;
+    // Wards removed — unified global municipal model
+    return [];
   },
 
   async getCategories(): Promise<WasteCategory[]> {
@@ -530,69 +714,69 @@ export const api = {
     return INITIAL_CATEGORIES;
   },
 
-  async getReports(wardId?: string): Promise<WasteReport[]> {
+  async getReports(_wardId?: string): Promise<WasteReport[]> {
+    // First flush any locally created reports that haven't synced to Supabase yet
+    const pendingBefore = loadPendingSyncReports();
+    const stillPending: WasteReport[] = [];
+    for (const pendingRep of pendingBefore) {
+      const synced = await insertReportToSupabase(pendingRep);
+      if (!synced) {
+        stillPending.push(pendingRep);
+      }
+    }
+    savePendingSyncReports(stillPending);
+
     try {
-      let query = supabase
+      let { data, error } = await supabase
         .from('waste_reports')
         .select('*')
         .is('deleted_at', null)
         .order('created_at', { ascending: false });
 
-      if (wardId) {
-        query = query.eq('ward_id', wardId);
+      // Fallback if deleted_at column doesn't exist yet on an older Supabase table
+      if (error) {
+        console.warn('[Supabase] getReports primary query failed, retrying without deleted_at filter:', error.message);
+        const retryRes = await supabase
+          .from('waste_reports')
+          .select('*')
+          .order('created_at', { ascending: false });
+        data = retryRes.data;
+        error = retryRes.error;
       }
 
-      const { data, error } = await query;
       if (error) {
         console.error('[Supabase] getReports query failed:', error.message);
       } else if (Array.isArray(data)) {
-        const formatted: WasteReport[] = data.map((r: any) => ({
-          id: r.id,
-          report_number: r.report_number,
-          ward_id: r.ward_id,
-          ward_name: r.ward_name,
-          category_id: r.category_id,
-          category_name: r.category_name,
-          bin_id: r.bin_id,
-          latitude: Number(r.latitude),
-          longitude: Number(r.longitude),
-          address_description: r.address_description,
-          description: r.description,
-          photo_url: r.photo_url,
-          priority: r.priority || 'medium',
-          status: r.status,
-          ui_state: r.ui_state || (
-            r.status === 'completed' ? 'Proof uploaded' :
-            r.status === 'verified' || r.status === 'resolved' ? 'Verified' :
-            r.status === 'assigned' || r.status === 'in_progress' ? 'Assigned' : 'Reported'
-          ),
-          created_at: r.created_at,
-          updated_at: r.updated_at,
-          reporter_id: r.reporter_id,
-          driver_id: r.driver_id,
-          driver_name: r.driver_name,
-          proof_photo_url: r.proof_photo_url,
-          proof_notes: r.proof_notes,
-          proof_submitted_at: r.proof_submitted_at,
-          verified_at: r.verified_at,
-          verification_notes: r.verification_notes,
-          audit_trail: Array.isArray(r.audit_trail) ? r.audit_trail : [],
-        }));
+        const remoteFormatted: WasteReport[] = data
+          .filter((r: any) => !r.deleted_at)
+          .map(mapSupabaseReport);
 
-        saveStoredReports(formatted);
-        return formatted;
+        const remoteIds = new Set(remoteFormatted.map((r) => r.id));
+        const remainingPending = stillPending.filter((p) => !remoteIds.has(p.id));
+        if (remainingPending.length !== stillPending.length) {
+          savePendingSyncReports(remainingPending);
+        }
+
+        const merged = [...remainingPending, ...remoteFormatted];
+        saveStoredReports(merged);
+        return merged;
       }
     } catch (e) {
       console.warn('[Supabase] getReports error, using local fallback', e);
     }
 
-    const all = loadStoredReports();
-    return wardId ? all.filter((r) => r.ward_id === wardId) : all;
+    return loadStoredReports();
+  },
+
+  async refreshReports(): Promise<WasteReport[]> {
+    const fresh = await this.getReports();
+    notifySubscribers(fresh);
+    return fresh;
   },
 
   async createReport(payload: {
-    ward_id: string;
-    category_id: string;
+    ward_id?: string;
+    category_id?: string;
     latitude: number;
     longitude: number;
     address_description: string;
@@ -601,18 +785,14 @@ export const api = {
     priority?: 'low' | 'medium' | 'high' | 'urgent';
     reporter_id?: string;
   }): Promise<WasteReport> {
-    const wards = await this.getWards();
     const categories = await this.getCategories();
-    const ward = wards.find((w) => w.id === payload.ward_id) || wards[0];
     const category = categories.find((c) => c.id === payload.category_id) || categories[0];
 
     const newReport: WasteReport = {
-      id: `rep-${Date.now().toString(36)}`,
+      id: `rep-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       report_number: `REP-202610-${Math.floor(1000 + Math.random() * 9000)}`,
-      ward_id: ward.id,
-      ward_name: ward.name,
-      category_id: category.id,
-      category_name: category.name,
+      category_id: category?.id || 'cat-01',
+      category_name: category?.name || 'General Municipal',
       reporter_id: payload.reporter_id || undefined,
       latitude: payload.latitude,
       longitude: payload.longitude,
@@ -636,54 +816,15 @@ export const api = {
       ],
     };
 
-    // Insert to Supabase
-    try {
-      const { data, error } = await supabase
-        .from('waste_reports')
-        .insert({
-          id: newReport.id,
-          report_number: newReport.report_number,
-          reporter_id: newReport.reporter_id || null,
-          ward_id: newReport.ward_id,
-          ward_name: newReport.ward_name,
-          category_id: newReport.category_id,
-          category_name: newReport.category_name,
-          latitude: newReport.latitude,
-          longitude: newReport.longitude,
-          address_description: newReport.address_description,
-          description: newReport.description,
-          photo_url: newReport.photo_url,
-          priority: newReport.priority,
-          status: newReport.status,
-          ui_state: newReport.ui_state,
-          audit_trail: newReport.audit_trail,
-          created_at: newReport.created_at,
-          updated_at: newReport.updated_at,
-        })
-        .select()
-        .single();
-
-      if (error) {
-        console.error('[Supabase] waste_reports insert failed:', error.message, error.details);
-      } else if (data) {
-        // Record in status history
-        const { error: histErr } = await supabase.from('report_status_history').insert({
-          report_id: newReport.id,
-          previous_status: null,
-          new_status: 'submitted',
-          reason: 'Initial citizen submission',
-        });
-        if (histErr) {
-          console.warn('[Supabase] report_status_history insert warning:', histErr.message);
-        }
-      }
-    } catch (e) {
-      console.warn('[Supabase] Failed inserting report remotely, using local state', e);
+    const synced = await insertReportToSupabase(newReport);
+    if (!synced) {
+      const pending = loadPendingSyncReports();
+      savePendingSyncReports([newReport, ...pending.filter((p) => p.id !== newReport.id)]);
     }
 
     // Local state & notification update
     const current = loadStoredReports();
-    const updated = [newReport, ...current];
+    const updated = [newReport, ...current.filter((r) => r.id !== newReport.id)];
     saveStoredReports(updated);
     notifySubscribers(updated);
 
@@ -706,9 +847,7 @@ export const api = {
   },
 
   async assignToDriver(reportId: string, driverName: string): Promise<WasteReport> {
-    const reports = loadStoredReports();
-    const target = reports.find((r) => r.id === reportId);
-    if (!target) throw new Error('Report not found');
+    const { reports, target } = await getReportForMutation(reportId);
 
     target.status = 'assigned';
     target.ui_state = 'Assigned';
@@ -784,9 +923,7 @@ export const api = {
       throw new Error('Mandatory photographic evidence missing. A stop cannot advance without proof.');
     }
 
-    const reports = loadStoredReports();
-    const target = reports.find((r) => r.id === reportId);
-    if (!target) throw new Error('Report not found');
+    const { reports, target } = await getReportForMutation(reportId);
 
     target.status = 'completed';
     target.ui_state = 'Proof uploaded';
@@ -849,9 +986,7 @@ export const api = {
     reportId: string,
     notes: string = 'Audited photographic proof against initial report. Verified clean.'
   ): Promise<WasteReport> {
-    const reports = loadStoredReports();
-    const target = reports.find((r) => r.id === reportId);
-    if (!target) throw new Error('Report not found');
+    const { reports, target } = await getReportForMutation(reportId);
 
     if (!target.proof_photo_url) {
       throw new Error('Cannot verify collection without photographic proof of work.');
@@ -917,9 +1052,7 @@ export const api = {
       throw new Error('Please specify a rejection reason for the audit trail.');
     }
 
-    const reports = loadStoredReports();
-    const target = reports.find((r) => r.id === reportId);
-    if (!target) throw new Error('Report not found');
+    const { reports, target } = await getReportForMutation(reportId);
 
     target.status = 'assigned';
     target.ui_state = 'Assigned';
@@ -979,6 +1112,11 @@ export const api = {
   async deleteReport(reportId: string): Promise<boolean> {
     const reports = loadStoredReports();
     const updated = reports.filter((r) => r.id !== reportId);
+
+    const pending = loadPendingSyncReports();
+    if (pending.some((p) => p.id === reportId)) {
+      savePendingSyncReports(pending.filter((p) => p.id !== reportId));
+    }
 
     try {
       await supabase

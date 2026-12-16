@@ -3,7 +3,7 @@ import { isValidUUID, handleCorsPreflight, buildCorsHeaders, jsonResponse, error
 import { authenticateRequest, verifyClerkToken } from '../_shared/auth.ts';
 
 export function getAdminEmails(): string[] {
-  return ['srujanhariwal464@gmail.com'];
+  return ['sngangur123@gmail.com', 'srujanhariwal464@gmail.com'];
 }
 export const ADMIN_EMAILS = getAdminEmails();
 import { getDbClient, withTransaction, type DbClient } from '../_shared/db.ts';

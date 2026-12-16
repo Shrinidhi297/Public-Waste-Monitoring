@@ -18,17 +18,8 @@ export function SceneHUD({ counts: fallbackCounts, activeForcedState = null, tot
   const { reports } = useReports();
   const { selectedTarget } = useBoardInteraction();
 
-  // Filter reports in real-time based on Citizen or Admin perspective
-  const roleFilteredReports = useMemo(() => {
-    if (role === 'admin') {
-      // Admin monitors global municipal operational telemetry across all wards
-      return reports;
-    }
-    // Citizen monitors their community / Ward 1 live reports
-    return reports.filter(
-      (r) => !r.ward_id || r.ward_id === 'ward-01' || r.ward_id === 'ward-1' || r.ward_name?.toLowerCase().includes('ward 1')
-    );
-  }, [reports, role]);
+  // All reports are monitored uniformly across the unified municipal system
+  const roleFilteredReports = useMemo(() => reports, [reports]);
 
   // Compute live state counts from the real-time reports
   const realtimeCounts = useMemo<Record<BinState, number>>(() => {

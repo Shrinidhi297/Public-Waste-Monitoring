@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useReports } from '../hooks/useReports';
 import { useAuthRole } from '../hooks/useAuthRole';
 import { StateChip } from '../components/StateChip';
@@ -23,6 +23,19 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
   const [selectedReport, setSelectedReport] = useState<WasteReport | null>(
     proofQueue[0] || reportedQueue[0] || allReports[0] || null
   );
+
+  // Sync selectedReport when reports load or update from Supabase
+  useEffect(() => {
+    if (!selectedReport) {
+      const initial = proofQueue[0] || reportedQueue[0] || assignedQueue[0] || allReports[0] || null;
+      if (initial) setSelectedReport(initial);
+    } else {
+      const fresh = allReports.find((r) => r.id === selectedReport.id);
+      if (fresh && fresh !== selectedReport) {
+        setSelectedReport(fresh);
+      }
+    }
+  }, [allReports]);
 
   const [rejectionReason, setRejectionReason] = useState<string>('Incomplete cleanup; refuse debris still visible on the perimeter.');
   const [showRejectModal, setShowRejectModal] = useState<boolean>(false);
@@ -233,6 +246,46 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
               </div>
             ))}
           </div>
+
+          {/* Section: Assigned (In Progress) */}
+          {assignedQueue.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs font-semibold text-muted">
+                <span>Assigned (Collection in progress)</span>
+                <span className="font-mono">{assignedQueue.length}</span>
+              </div>
+              {assignedQueue.map((item) => (
+                <div
+                  key={item.id}
+                  onClick={() => setSelectedReport(item)}
+                  className={`p-3.5 rounded-card glass-card cursor-pointer border transition-all ${
+                    selectedReport?.id === item.id
+                      ? 'border-state-assigned shadow-md ring-1 ring-state-assigned'
+                      : 'border-line hover:border-state-assigned/60'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="font-mono text-xs font-bold text-ink">{item.report_number}</span>
+                    <div className="flex items-center gap-1.5">
+                      <StateChip state={item.ui_state} size="sm" />
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteReport(item);
+                        }}
+                        className="p-1 rounded text-muted hover:text-state-reported hover:bg-state-reported/10 transition-colors"
+                        title={`Delete ${item.report_number}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-xs font-medium text-ink">{item.address_description}</p>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Section: In progress & Verified summary */}
           <div className="space-y-2">

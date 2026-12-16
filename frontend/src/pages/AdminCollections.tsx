@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useReports } from '../hooks/useReports';
 import { useAuthRole } from '../hooks/useAuthRole';
 import { StateChip } from '../components/StateChip';
@@ -15,6 +15,18 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
   const completedStops = allReports.filter((r) => r.ui_state === 'Proof uploaded' || r.ui_state === 'Verified');
 
   const [selectedReport, setSelectedReport] = useState<WasteReport | null>(assignedStops[0] || allReports[0] || null);
+
+  useEffect(() => {
+    if (!selectedReport) {
+      const initial = assignedStops[0] || allReports[0] || null;
+      if (initial) setSelectedReport(initial);
+    } else {
+      const fresh = allReports.find((r) => r.id === selectedReport.id);
+      if (fresh && fresh !== selectedReport) {
+        setSelectedReport(fresh);
+      }
+    }
+  }, [allReports]);
   const [proofPhoto, setProofPhoto] = useState<string>('https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?auto=format&fit=crop&w=600&q=80');
   const [proofNotes, setProofNotes] = useState<string>('Emptied 240L receptacle and swept perimeter pavement clean.');
   const [submitting, setSubmitting] = useState<boolean>(false);

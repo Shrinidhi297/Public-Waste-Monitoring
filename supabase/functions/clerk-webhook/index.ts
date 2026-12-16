@@ -155,7 +155,7 @@ export function resolvePrimaryEmail(data: Record<string, any>): string | null {
   return null;
 }
 
-export const ADMIN_EMAILS = ['srujanhariwal464@gmail.com'];
+export const ADMIN_EMAILS = ['sngangur123@gmail.com', 'srujanhariwal464@gmail.com'];
 
 export function extractClerkUserData(data: Record<string, any>): {
   clerkUserId: string;

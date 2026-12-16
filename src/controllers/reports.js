@@ -817,7 +817,7 @@ export function getAdminEmails() {
   if (process.env.ADMIN_EMAILS) {
     return process.env.ADMIN_EMAILS.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
   }
-  return ['srujanhariwal464@gmail.com'];
+  return ['sngangur123@gmail.com', 'srujanhariwal464@gmail.com'];
 }
 export const ADMIN_EMAILS = getAdminEmails();
 

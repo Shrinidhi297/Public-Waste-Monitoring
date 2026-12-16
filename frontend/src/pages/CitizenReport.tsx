@@ -60,7 +60,7 @@ export function CitizenReport() {
   const [searchParams] = useSearchParams();
   const targetedBinId = searchParams.get('binId');
 
-  const { reports, wards, categories, createReport } = useReports();
+  const { reports, categories, createReport } = useReports();
   const { userId } = useAuthRole();
 
   // Simple Form State
@@ -68,7 +68,6 @@ export function CitizenReport() {
   const [address, setAddress] = useState('Market Square, East Promenade');
   const [latitude, setLatitude] = useState(12.9716);
   const [longitude, setLongitude] = useState(77.5946);
-  const [wardId, setWardId] = useState(wards[0]?.id || 'ward-01');
   const [description, setDescription] = useState('');
   const [photoUrl, setPhotoUrl] = useState(SAMPLE_PHOTOS[0].url);
 
@@ -157,7 +156,6 @@ export function CitizenReport() {
 
     try {
       await createReport({
-        ward_id: wardId || wards[0]?.id || 'ward-01',
         category_id: categories[0]?.id || 'cat-01',
         latitude,
         longitude,

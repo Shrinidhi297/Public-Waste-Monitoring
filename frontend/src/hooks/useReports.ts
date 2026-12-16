@@ -1,17 +1,15 @@
 import { useState, useEffect, useMemo } from 'react';
-import { api, WasteReport, Ward, WasteCategory } from '../lib/api';
+import { api, WasteReport, WasteCategory } from '../lib/api';
 import { BinState } from '../lib/constants';
 
 export function useReports() {
   const [reports, setReports] = useState<WasteReport[]>([]);
-  const [wards, setWards] = useState<Ward[]>([]);
   const [categories, setCategories] = useState<WasteCategory[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Initial fetch of wards and categories
-    Promise.all([api.getWards(), api.getCategories()]).then(([w, c]) => {
-      setWards(w);
+    // Initial fetch of categories
+    api.getCategories().then((c) => {
       setCategories(c);
       setLoading(false);
     });
@@ -44,7 +42,6 @@ export function useReports() {
 
   return {
     reports,
-    wards,
     categories,
     loading,
     stateCounts,

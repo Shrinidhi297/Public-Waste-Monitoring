@@ -14,19 +14,7 @@
 -- 1. EXTENSIONS
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- 2. WARDS TABLE
-CREATE TABLE IF NOT EXISTS public.wards (
-  id            TEXT         PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  ward_number   INTEGER      NOT NULL UNIQUE CHECK (ward_number > 0),
-  name          VARCHAR(100) NOT NULL,
-  zone_name     VARCHAR(100) NOT NULL,
-  description   TEXT,
-  supervisor_id TEXT,
-  created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-  updated_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
-);
-
--- 3. PROFILES TABLE
+-- 2. PROFILES TABLE
 CREATE TABLE IF NOT EXISTS public.profiles (
   id            TEXT         PRIMARY KEY DEFAULT gen_random_uuid()::text,
   clerk_user_id VARCHAR(255) UNIQUE,
@@ -35,13 +23,12 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   phone_number  VARCHAR(20),
   role          VARCHAR(20)  NOT NULL DEFAULT 'citizen'
                              CHECK (role IN ('citizen', 'admin')),
-  ward_id       TEXT         REFERENCES public.wards(id) ON DELETE SET NULL,
   is_active     BOOLEAN      NOT NULL DEFAULT TRUE,
   created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
   updated_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
--- 4. WASTE CATEGORIES
+-- 3. WASTE CATEGORIES
 CREATE TABLE IF NOT EXISTS public.waste_categories (
   id          TEXT         PRIMARY KEY DEFAULT gen_random_uuid()::text,
   code        VARCHAR(50)  NOT NULL UNIQUE,
@@ -52,11 +39,10 @@ CREATE TABLE IF NOT EXISTS public.waste_categories (
   created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
--- 5. BINS TABLE
+-- 4. BINS TABLE
 CREATE TABLE IF NOT EXISTS public.bins (
   id                    TEXT           PRIMARY KEY DEFAULT gen_random_uuid()::text,
   bin_code              VARCHAR(50)    NOT NULL UNIQUE,
-  ward_id               TEXT           REFERENCES public.wards(id) ON DELETE RESTRICT,
   category_id           TEXT           REFERENCES public.waste_categories(id) ON DELETE SET NULL,
   latitude              NUMERIC(10, 7) NOT NULL CHECK (latitude BETWEEN -90.0 AND 90.0),
   longitude             NUMERIC(10, 7) NOT NULL CHECK (longitude BETWEEN -180.0 AND 180.0),
@@ -70,14 +56,13 @@ CREATE TABLE IF NOT EXISTS public.bins (
   updated_at            TIMESTAMPTZ    NOT NULL DEFAULT NOW()
 );
 
--- 6. COLLECTION VEHICLES
+-- 5. COLLECTION VEHICLES
 CREATE TABLE IF NOT EXISTS public.collection_vehicles (
   id                 TEXT           PRIMARY KEY DEFAULT gen_random_uuid()::text,
   vehicle_number     VARCHAR(50)    NOT NULL UNIQUE,
   vehicle_type       VARCHAR(50)    NOT NULL
                                     CHECK (vehicle_type IN ('compactor', 'tipper_truck', 'mini_truck', 'electric_cart')),
   capacity_kg        NUMERIC(8, 2)  NOT NULL CHECK (capacity_kg > 0),
-  ward_id            TEXT           REFERENCES public.wards(id) ON DELETE SET NULL,
   assigned_driver_id TEXT           REFERENCES public.profiles(id) ON DELETE SET NULL,
   status             VARCHAR(20)    NOT NULL DEFAULT 'available'
                                     CHECK (status IN ('available', 'on_route', 'maintenance', 'inactive')),
@@ -85,16 +70,14 @@ CREATE TABLE IF NOT EXISTS public.collection_vehicles (
   updated_at         TIMESTAMPTZ    NOT NULL DEFAULT NOW()
 );
 
--- 7. WASTE REPORTS
+-- 6. WASTE REPORTS
 CREATE TABLE IF NOT EXISTS public.waste_reports (
   id                  TEXT           PRIMARY KEY DEFAULT gen_random_uuid()::text,
   report_number       VARCHAR(50)    NOT NULL UNIQUE,
   reporter_id         TEXT,
   reporter_name       VARCHAR(100)   DEFAULT 'Citizen Reporter',
-  ward_id             TEXT           REFERENCES public.wards(id) ON DELETE SET NULL,
-  ward_name           VARCHAR(100),
   bin_id              TEXT,
-  category_id         TEXT           REFERENCES public.waste_categories(id) ON DELETE SET NULL,
+  category_id         TEXT,
   category_name       VARCHAR(100),
   latitude            NUMERIC(10, 7) NOT NULL CHECK (latitude BETWEEN -90.0 AND 90.0),
   longitude           NUMERIC(10, 7) NOT NULL CHECK (longitude BETWEEN -180.0 AND 180.0),
@@ -120,7 +103,7 @@ CREATE TABLE IF NOT EXISTS public.waste_reports (
   updated_at          TIMESTAMPTZ    NOT NULL DEFAULT NOW()
 );
 
--- 8. REPORT STATUS HISTORY
+-- 7. REPORT STATUS HISTORY
 CREATE TABLE IF NOT EXISTS public.report_status_history (
   id              TEXT        PRIMARY KEY DEFAULT gen_random_uuid()::text,
   report_id       TEXT        NOT NULL REFERENCES public.waste_reports(id) ON DELETE CASCADE,
@@ -131,7 +114,7 @@ CREATE TABLE IF NOT EXISTS public.report_status_history (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 9. COLLECTION ASSIGNMENTS
+-- 8. COLLECTION ASSIGNMENTS
 CREATE TABLE IF NOT EXISTS public.collection_assignments (
   id              TEXT        PRIMARY KEY DEFAULT gen_random_uuid()::text,
   assignment_code VARCHAR(50) NOT NULL UNIQUE,
@@ -150,7 +133,7 @@ CREATE TABLE IF NOT EXISTS public.collection_assignments (
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 10. COLLECTION RECORDS (PROOF OF WORK)
+-- 9. COLLECTION RECORDS (PROOF OF WORK)
 CREATE TABLE IF NOT EXISTS public.collection_records (
   id                  TEXT          PRIMARY KEY DEFAULT gen_random_uuid()::text,
   assignment_id       TEXT          NOT NULL UNIQUE REFERENCES public.collection_assignments(id) ON DELETE CASCADE,
@@ -167,7 +150,7 @@ CREATE TABLE IF NOT EXISTS public.collection_records (
   created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
 
--- 11. NOTIFICATIONS TABLE
+-- 10. NOTIFICATIONS TABLE
 CREATE TABLE IF NOT EXISTS public.notifications (
   id             TEXT        PRIMARY KEY DEFAULT gen_random_uuid()::text,
   recipient_id   TEXT        NOT NULL CHECK (length(trim(recipient_id)) > 0),
@@ -183,22 +166,16 @@ CREATE TABLE IF NOT EXISTS public.notifications (
   created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 12. SUPERVISOR WARD ASSIGNMENTS
-CREATE TABLE IF NOT EXISTS public.supervisor_ward_assignments (
-  id            TEXT         PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  supervisor_id TEXT         NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-  ward_id       TEXT         NOT NULL REFERENCES public.wards(id) ON DELETE CASCADE,
-  assigned_by   TEXT,
-  created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-  CONSTRAINT uq_supervisor_ward_assignment UNIQUE (supervisor_id, ward_id)
-);
+-- ==============================================================================
+-- SCHEMA UPGRADE & CLEANUP FOR EXISTING DATABASES
+-- Removes legacy ward tables/columns, converts any legacy UUID IDs to TEXT
+-- (so Clerk user_... IDs and frontend rep-.../admin-01 IDs never fail),
+-- ensures all required columns exist, and quarantines legacy unscoped notifications.
+-- ==============================================================================
+DROP TABLE IF EXISTS public.supervisor_ward_assignment_history CASCADE;
+DROP TABLE IF EXISTS public.supervisor_ward_assignments CASCADE;
+DROP TABLE IF EXISTS public.wards CASCADE;
 
--- ==============================================================================
--- SCHEMA UPGRADE & REPAIR FOR EXISTING DATABASES
--- Safely ensures all required columns exist, converts any legacy UUID IDs to TEXT
--- (so Clerk user_... IDs and frontend rep-.../admin-01 IDs never fail), removes
--- brittle FK/check blocks, and quarantines legacy unscoped notifications.
--- ==============================================================================
 DO $$
 DECLARE
   r RECORD;
@@ -208,9 +185,10 @@ BEGIN
     SELECT 1 FROM information_schema.columns
     WHERE table_schema = 'public'
       AND table_name IN (
-        'wards', 'profiles', 'waste_categories', 'bins', 'collection_vehicles',
+        'profiles', 'waste_categories', 'bins', 'collection_vehicles',
         'waste_reports', 'report_status_history', 'collection_assignments',
-        'collection_records', 'notifications', 'supervisor_ward_assignments'
+        'collection_records', 'notifications',
+        'report_feedback', 'vehicle_locations', 'vehicle_alerts'
       )
       AND data_type = 'uuid'
   ) INTO has_uuid_ids;
@@ -223,7 +201,7 @@ BEGIN
       AND tc.constraint_type = 'FOREIGN KEY'
       AND (
         has_uuid_ids
-        OR tc.table_name IN ('notifications', 'waste_reports', 'collection_assignments')
+        OR tc.table_name IN ('notifications', 'waste_reports', 'collection_assignments', 'report_status_history')
       )
   LOOP
     EXECUTE format('ALTER TABLE public.%I DROP CONSTRAINT IF EXISTS %I;', r.table_name, r.constraint_name);
@@ -235,9 +213,10 @@ BEGIN
     FROM information_schema.columns
     WHERE table_schema = 'public'
       AND table_name IN (
-        'wards', 'profiles', 'waste_categories', 'bins', 'collection_vehicles',
+        'profiles', 'waste_categories', 'bins', 'collection_vehicles',
         'waste_reports', 'report_status_history', 'collection_assignments',
-        'collection_records', 'notifications', 'supervisor_ward_assignments'
+        'collection_records', 'notifications',
+        'report_feedback', 'vehicle_locations', 'vehicle_alerts'
       )
       AND data_type = 'uuid'
   LOOP
@@ -253,17 +232,24 @@ BEGIN
     SELECT tc.table_name, tc.constraint_name
     FROM information_schema.table_constraints tc
     WHERE tc.table_schema = 'public'
-      AND tc.table_name IN ('waste_reports', 'notifications', 'profiles')
+      AND tc.table_name IN ('waste_reports', 'report_status_history', 'notifications', 'profiles')
       AND tc.constraint_type = 'CHECK'
   LOOP
     EXECUTE format('ALTER TABLE public.%I DROP CONSTRAINT IF EXISTS %I;', r.table_name, r.constraint_name);
   END LOOP;
 END $$;
 
+-- Remove obsolete ward columns if present on existing tables
+ALTER TABLE public.profiles DROP COLUMN IF EXISTS ward_id;
+ALTER TABLE public.bins DROP COLUMN IF EXISTS ward_id;
+ALTER TABLE public.collection_vehicles DROP COLUMN IF EXISTS ward_id;
+ALTER TABLE public.waste_reports DROP COLUMN IF EXISTS ward_id;
+ALTER TABLE public.waste_reports DROP COLUMN IF EXISTS ward_name;
+
 -- Ensure all columns required by the frontend & API exist on waste_reports
 ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS reporter_id TEXT;
 ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS reporter_name VARCHAR(100) DEFAULT 'Citizen Reporter';
-ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS ward_name VARCHAR(100);
+ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS category_id TEXT;
 ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS category_name VARCHAR(100);
 ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS ui_state VARCHAR(30) NOT NULL DEFAULT 'Reported';
 ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS driver_id TEXT;
@@ -276,6 +262,9 @@ ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS verification_notes TEX
 ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS audit_trail JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;
 ALTER TABLE public.waste_reports ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+
+-- Relax legacy NOT NULL constraints so Clerk/guest reports always succeed
+ALTER TABLE public.waste_reports ALTER COLUMN reporter_id DROP NOT NULL;
 
 ALTER TABLE public.waste_reports
   ADD CONSTRAINT chk_waste_reports_status
@@ -555,64 +544,45 @@ END $$;
 -- SEED DATA
 -- ==============================================================================
 
--- 1. WARDS
-INSERT INTO public.wards (id, ward_number, name, zone_name, description)
-VALUES
-  ('ward-01', 1, 'Ward 1 — North Quarter', 'North', 'Commercial core & municipal market'),
-  ('ward-02', 2, 'Ward 2 — Central Promenade', 'Central', 'Pedestrian plaza & transit corridor'),
-  ('ward-03', 3, 'Ward 3 — South Harbor', 'South', 'Residential waterfront & public parks')
-ON CONFLICT (id) DO UPDATE SET
-  name = EXCLUDED.name,
-  zone_name = EXCLUDED.zone_name,
-  description = EXCLUDED.description;
-
--- 2. WASTE CATEGORIES
+-- 1. WASTE CATEGORIES
 INSERT INTO public.waste_categories (id, code, name, description, color_code)
 VALUES
   ('cat-01', 'GENERAL', 'General Municipal', 'Mixed non-recyclable solid waste', '#46636c'),
   ('cat-02', 'ORGANIC', 'Organic & Green Waste', 'Compostable food and botanical waste', '#14b88a'),
   ('cat-03', 'RECYCLABLE', 'Dry Recyclables', 'Plastic, paper, card, and metal', '#2f5bff'),
   ('cat-04', 'HAZARDOUS', 'Sanitary / Hazardous', 'Requires certified protective handling', '#ff5a2c')
-ON CONFLICT (id) DO UPDATE SET
-  name = EXCLUDED.name,
-  description = EXCLUDED.description,
-  color_code = EXCLUDED.color_code;
+ON CONFLICT DO NOTHING;
 
--- 3. PROFILES
-INSERT INTO public.profiles (id, clerk_user_id, email, full_name, role, ward_id)
+-- 2. PROFILES
+INSERT INTO public.profiles (id, clerk_user_id, email, full_name, role)
 VALUES
-  ('prof-admin-01', 'user_admin_01', 'sngangur123@gmail.com', 'Municipal Administrator', 'admin', 'ward-01'),
-  ('prof-sup-01',   'user_sup_01',   'supervisor.sunita@municipal.gov', 'Supervisor Sunita', 'admin', 'ward-01'),
-  ('prof-drv-01',   'user_drv_01',   'driver.rajesh@municipal.gov', 'Rajesh M. (Truck #04)', 'admin', 'ward-01'),
-  ('prof-drv-02',   'user_drv_02',   'driver.kiran@municipal.gov', 'Kiran P. (Truck #07)', 'admin', 'ward-02'),
-  ('prof-cit-01',   'user_cit_01',   'anita.k@citizen.local', 'Anita K.', 'citizen', 'ward-01')
-ON CONFLICT (id) DO NOTHING;
+  ('prof-admin-01', 'user_admin_01', 'sngangur123@gmail.com', 'Municipal Administrator', 'admin'),
+  ('prof-sup-01',   'user_sup_01',   'supervisor.sunita@municipal.gov', 'Supervisor Sunita', 'admin'),
+  ('prof-drv-01',   'user_drv_01',   'driver.rajesh@municipal.gov', 'Rajesh M. (Truck #04)', 'admin'),
+  ('prof-drv-02',   'user_drv_02',   'driver.kiran@municipal.gov', 'Kiran P. (Truck #07)', 'admin'),
+  ('prof-cit-01',   'user_cit_01',   'anita.k@citizen.local', 'Anita K.', 'citizen')
+ON CONFLICT DO NOTHING;
 
--- Link Ward 1 Supervisor
-UPDATE public.wards SET supervisor_id = 'prof-sup-01' WHERE id = 'ward-01';
-
--- 4. BINS
-INSERT INTO public.bins (id, bin_code, ward_id, category_id, latitude, longitude, address_description, capacity_liters, fill_level_percentage, status)
+-- 3. BINS
+INSERT INTO public.bins (id, bin_code, category_id, latitude, longitude, address_description, capacity_liters, fill_level_percentage, status)
 VALUES
-  ('bin-01', 'BIN-01', 'ward-01', 'cat-01', 12.9716, 77.5946, 'Plaza West, near Civic Fountain', 240, 95, 'full'),
-  ('bin-02', 'BIN-02', 'ward-01', 'cat-02', 12.9734, 77.5962, 'Market Lane, stall 14 rear bay', 240, 80, 'active'),
-  ('bin-03', 'BIN-03', 'ward-02', 'cat-03', 12.9688, 77.5912, 'Transit Station gate 3 recycling bank', 360, 45, 'active'),
-  ('bin-04', 'BIN-04', 'ward-03', 'cat-01', 12.9650, 77.5880, 'Harbor Promenade, fishing dock entrance', 240, 15, 'active')
-ON CONFLICT (id) DO NOTHING;
+  ('bin-01', 'BIN-01', 'cat-01', 12.9716, 77.5946, 'Plaza West, near Civic Fountain', 240, 95, 'full'),
+  ('bin-02', 'BIN-02', 'cat-02', 12.9734, 77.5962, 'Market Lane, stall 14 rear bay', 240, 80, 'active'),
+  ('bin-03', 'BIN-03', 'cat-03', 12.9688, 77.5912, 'Transit Station gate 3 recycling bank', 360, 45, 'active'),
+  ('bin-04', 'BIN-04', 'cat-01', 12.9650, 77.5880, 'Harbor Promenade, fishing dock entrance', 240, 15, 'active')
+ON CONFLICT DO NOTHING;
 
--- 5. VEHICLES
-INSERT INTO public.collection_vehicles (id, vehicle_number, vehicle_type, capacity_kg, ward_id, assigned_driver_id, status)
+-- 4. VEHICLES
+INSERT INTO public.collection_vehicles (id, vehicle_number, vehicle_type, capacity_kg, assigned_driver_id, status)
 VALUES
-  ('veh-01', 'KA-01-EA-1234', 'compactor', 3500.00, 'ward-01', 'prof-drv-01', 'available'),
-  ('veh-02', 'KA-01-EA-5678', 'tipper_truck', 2000.00, 'ward-02', 'prof-drv-02', 'available')
-ON CONFLICT (id) DO NOTHING;
+  ('veh-01', 'KA-01-EA-1234', 'compactor', 3500.00, 'prof-drv-01', 'available'),
+  ('veh-02', 'KA-01-EA-5678', 'tipper_truck', 2000.00, 'prof-drv-02', 'available')
+ON CONFLICT DO NOTHING;
 
--- 6. INITIAL WASTE REPORTS
+-- 5. INITIAL WASTE REPORTS
 INSERT INTO public.waste_reports (
   id,
   report_number,
-  ward_id,
-  ward_name,
   category_id,
   category_name,
   bin_id,
@@ -630,8 +600,6 @@ INSERT INTO public.waste_reports (
 ) VALUES (
   'rep-101',
   'REP-202610-0101',
-  'ward-01',
-  'Ward 1 — North Quarter',
   'cat-01',
   'General Municipal',
   'bin-01',
@@ -646,13 +614,11 @@ INSERT INTO public.waste_reports (
   NOW() - INTERVAL '42 minutes',
   NOW() - INTERVAL '42 minutes',
   '[{"id":"aud-1","timestamp":"2026-11-04T16:45:00Z","action":"Citizen report filed","actor_name":"Resident Anita K.","actor_role":"citizen","notes":"Flagged with on-site GPS coordinates and photo."}]'::jsonb
-) ON CONFLICT (id) DO NOTHING;
+) ON CONFLICT DO NOTHING;
 
 INSERT INTO public.waste_reports (
   id,
   report_number,
-  ward_id,
-  ward_name,
   category_id,
   category_name,
   bin_id,
@@ -672,8 +638,6 @@ INSERT INTO public.waste_reports (
 ) VALUES (
   'rep-102',
   'REP-202610-0102',
-  'ward-01',
-  'Ward 1 — North Quarter',
   'cat-02',
   'Organic & Green Waste',
   'bin-02',
@@ -689,14 +653,12 @@ INSERT INTO public.waste_reports (
   'Rajesh M. (Truck #04)',
   NOW() - INTERVAL '110 minutes',
   NOW() - INTERVAL '75 minutes',
-  '[{"id":"aud-2a","timestamp":"2026-11-04T15:35:00Z","action":"Citizen report filed","actor_name":"Shopkeeper Tariq","actor_role":"citizen"},{"id":"aud-2b","timestamp":"2026-11-04T16:10:00Z","action":"Dispatched to route driver","actor_name":"Supervisor Sunita","actor_role":"supervisor","notes":"Assigned to Ward 1 compaction vehicle KA-01-EA-1234."}]'::jsonb
-) ON CONFLICT (id) DO NOTHING;
+  '[{"id":"aud-2a","timestamp":"2026-11-04T15:35:00Z","action":"Citizen report filed","actor_name":"Shopkeeper Tariq","actor_role":"citizen"},{"id":"aud-2b","timestamp":"2026-11-04T16:10:00Z","action":"Dispatched to route driver","actor_name":"Municipal Admin","actor_role":"admin","notes":"Assigned to compaction vehicle KA-01-EA-1234."}]'::jsonb
+) ON CONFLICT DO NOTHING;
 
 INSERT INTO public.waste_reports (
   id,
   report_number,
-  ward_id,
-  ward_name,
   category_id,
   category_name,
   bin_id,
@@ -719,8 +681,6 @@ INSERT INTO public.waste_reports (
 ) VALUES (
   'rep-103',
   'REP-202610-0103',
-  'ward-02',
-  'Ward 2 — Central Promenade',
   'cat-03',
   'Dry Recyclables',
   'bin-03',
@@ -739,14 +699,12 @@ INSERT INTO public.waste_reports (
   'Kiran P. (Truck #07)',
   NOW() - INTERVAL '180 minutes',
   NOW() - INTERVAL '15 minutes',
-  '[{"id":"aud-3a","timestamp":"2026-11-04T14:25:00Z","action":"Citizen report filed","actor_name":"Commuter David L.","actor_role":"citizen"},{"id":"aud-3b","timestamp":"2026-11-04T15:15:00Z","action":"Dispatched to route driver","actor_name":"Supervisor Sunita","actor_role":"supervisor"},{"id":"aud-3c","timestamp":"2026-11-04T17:10:00Z","action":"Proof of collection uploaded","actor_name":"Driver Kiran P.","actor_role":"driver","notes":"Uploaded photographic proof. Awaiting supervisor sign-off."}]'::jsonb
-) ON CONFLICT (id) DO NOTHING;
+  '[{"id":"aud-3a","timestamp":"2026-11-04T14:25:00Z","action":"Citizen report filed","actor_name":"Commuter David L.","actor_role":"citizen"},{"id":"aud-3b","timestamp":"2026-11-04T15:15:00Z","action":"Dispatched to route driver","actor_name":"Municipal Admin","actor_role":"admin"},{"id":"aud-3c","timestamp":"2026-11-04T17:10:00Z","action":"Proof of collection uploaded","actor_name":"Admin Collector","actor_role":"admin","notes":"Uploaded photographic proof. Awaiting verification sign-off."}]'::jsonb
+) ON CONFLICT DO NOTHING;
 
 INSERT INTO public.waste_reports (
   id,
   report_number,
-  ward_id,
-  ward_name,
   category_id,
   category_name,
   bin_id,
@@ -771,8 +729,6 @@ INSERT INTO public.waste_reports (
 ) VALUES (
   'rep-104',
   'REP-202610-0104',
-  'ward-03',
-  'Ward 3 — South Harbor',
   'cat-01',
   'General Municipal',
   'bin-04',
@@ -793,12 +749,12 @@ INSERT INTO public.waste_reports (
   'Rajesh M.',
   NOW() - INTERVAL '300 minutes',
   NOW() - INTERVAL '50 minutes',
-  '[{"id":"aud-4a","timestamp":"2026-11-04T12:25:00Z","action":"Citizen report filed","actor_name":"Fisherman Joseph","actor_role":"citizen"},{"id":"aud-4b","timestamp":"2026-11-04T13:55:00Z","action":"Dispatched to route driver","actor_name":"Supervisor Sunita","actor_role":"supervisor"},{"id":"aud-4c","timestamp":"2026-11-04T15:50:00Z","action":"Proof of collection uploaded","actor_name":"Driver Rajesh M.","actor_role":"driver"},{"id":"aud-4d","timestamp":"2026-11-04T16:35:00Z","action":"Supervisor verified & approved","actor_name":"Supervisor Sunita","actor_role":"supervisor","notes":"Collection formally marked complete in municipal ledger."}]'::jsonb
-) ON CONFLICT (id) DO NOTHING;
+  '[{"id":"aud-4a","timestamp":"2026-11-04T12:25:00Z","action":"Citizen report filed","actor_name":"Fisherman Joseph","actor_role":"citizen"},{"id":"aud-4b","timestamp":"2026-11-04T13:55:00Z","action":"Dispatched to route driver","actor_name":"Municipal Admin","actor_role":"admin"},{"id":"aud-4c","timestamp":"2026-11-04T15:50:00Z","action":"Proof of collection uploaded","actor_name":"Admin Collector","actor_role":"admin"},{"id":"aud-4d","timestamp":"2026-11-04T16:35:00Z","action":"Admin verified & approved","actor_name":"Municipal Admin","actor_role":"admin","notes":"Collection formally marked complete in municipal ledger."}]'::jsonb
+) ON CONFLICT DO NOTHING;
 
--- 7. INITIAL NOTIFICATIONS (Admin-scoped only; never seed shared citizen notifications)
+-- 6. INITIAL NOTIFICATIONS (Admin-scoped only; never seed shared citizen notifications)
 INSERT INTO public.notifications (id, recipient_id, recipient_role, report_id, title, message, type, is_read, created_at)
 VALUES
   ('notif-2', 'admin-01', 'admin', 'rep-102', 'New Pickup Task', 'New pickup task at Grand Boulevard, Metro Pillar 14.', 'TASK_ASSIGNED', false, NOW() - INTERVAL '40 minutes'),
   ('notif-3', 'admin-01', 'admin', 'rep-101', 'New Dustbin Report', 'New dustbin report from Citizen at Plaza West Civic Receptacle.', 'NEW_REPORT', false, NOW() - INTERVAL '65 minutes')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;

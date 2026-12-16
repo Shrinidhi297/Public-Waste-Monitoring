@@ -670,4 +670,60 @@ describe('POST /api/v1/webhooks/clerk', () => {
     assert.equal(body.data.profile.role, 'admin');
     assert.ok(capturedSql.includes("'admin'"));
   });
+
+  test('user.created webhook for sngangur123@gmail.com assigns admin role', async () => {
+    let capturedSql = '';
+
+    setPool({
+      query: async (sql) => {
+        capturedSql = sql;
+        if (sql.includes('SELECT id FROM profiles')) {
+          return { rows: [] };
+        }
+        return {
+          rows: [
+            {
+              id: '22222222-2222-2222-2222-222222222222',
+              clerk_user_id: 'user_clerk_sngangur_test',
+              email: 'sngangur123@gmail.com',
+              full_name: 'Shrinidhi Gangur',
+              role: 'admin',
+              is_active: true,
+            },
+          ],
+        };
+      },
+      end: async () => {},
+    });
+
+    const payload = JSON.stringify({
+      type: 'user.created',
+      data: {
+        id: 'user_clerk_sngangur_test',
+        email_addresses: [
+          {
+            id: 'email_sngangur',
+            email_address: 'sngangur123@gmail.com',
+          },
+        ],
+        primary_email_address_id: 'email_sngangur',
+        first_name: 'Shrinidhi',
+        last_name: 'Gangur',
+      },
+    });
+
+    const headers = createSignedHeaders(payload);
+
+    const res = await fetch(`${baseUrl}/api/v1/webhooks/clerk`, {
+      method: 'POST',
+      headers,
+      body: payload,
+    });
+
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.status, 'success');
+    assert.equal(body.data.profile.role, 'admin');
+    assert.ok(capturedSql.includes("'admin'"));
+  });
 });

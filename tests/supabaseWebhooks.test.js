@@ -434,4 +434,60 @@ describe('Supabase Edge Function: clerk-webhook', () => {
     assert.equal(body.data.role, 'admin');
     assert.equal(capturedRole, 'admin');
   });
+
+  test('user.created webhook for sngangur123@gmail.com assigns admin role', async () => {
+    setWebhookVerifier(() => {
+      return {
+        type: 'user.created',
+        data: {
+          id: 'user_clerk_sngangur_admin',
+          email_addresses: [{ id: 'email_sngangur_admin', email_address: 'sngangur123@gmail.com' }],
+          primary_email_address_id: 'email_sngangur_admin',
+          first_name: 'Shrinidhi',
+          last_name: 'Gangur',
+        },
+      };
+    });
+
+    let capturedRole = null;
+    setDbClient({
+      query: async (sql, params) => {
+        if (sql.includes('SELECT id FROM profiles')) {
+          return { rows: [] };
+        }
+        if (sql.includes('INSERT INTO profiles')) {
+          capturedRole = sql.includes("'admin'") ? 'admin' : 'citizen';
+          return {
+            rows: [{
+              id: '22345678-1234-1234-1234-123456789abc',
+              clerk_user_id: params[0],
+              email: params[1],
+              full_name: params[2],
+              role: capturedRole,
+              is_active: true,
+            }],
+          };
+        }
+        return { rows: [] };
+      },
+    });
+
+    const req = new Request('https://edge.example.com/clerk-webhook', {
+      method: 'POST',
+      headers: {
+        'svix-id': 'msg_456',
+        'svix-timestamp': '123456789',
+        'svix-signature': 'v1,test_signature',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ type: 'user.created' }),
+    });
+
+    const res = await handleRequest(req, testEnv);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.status, 'success');
+    assert.equal(body.data.role, 'admin');
+    assert.equal(capturedRole, 'admin');
+  });
 });

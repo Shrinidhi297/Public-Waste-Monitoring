@@ -32,7 +32,17 @@ export function AdminPortal() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [activeTab, setActiveTab] = useState<'reports' | 'verification' | 'collections' | 'personnel' | 'fleet'>('reports');
   const [processingId, setProcessingId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const handleRefreshReports = async () => {
+    setRefreshing(true);
+    try {
+      await api.refreshReports();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   // Global filter across all reports (single unified Admin scope)
   const filteredReports = reports.filter((report) => {
@@ -256,6 +266,17 @@ export function AdminPortal() {
                   <option value="Verified">Verified</option>
                 </select>
               </div>
+
+              <button
+                type="button"
+                onClick={handleRefreshReports}
+                disabled={refreshing}
+                className="p-2 px-3 rounded-xl border border-line bg-panel hover:border-accent text-ink text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                title="Sync latest reports"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">Refresh</span>
+              </button>
             </div>
           </div>
 
