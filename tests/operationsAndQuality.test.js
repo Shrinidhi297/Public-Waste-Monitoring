@@ -1,3 +1,4 @@
+import './storage-fixture.js';
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import app from '../src/app.js';
@@ -364,7 +365,8 @@ describe('Secure File Upload Presigning API', () => {
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.status, 'success');
-    assert.equal(body.data.bucket, 'waste-media');
+    assert.equal(body.data.bucket, 'waste-photos');
+    assert.ok(new URL(body.data.upload_url).searchParams.has('token'));
     assert.ok(body.data.path.startsWith(`reports/${sampleCitizenId}/`));
     assert.ok(body.data.upload_url.includes(body.data.path));
   });
@@ -390,7 +392,7 @@ describe('Secure File Upload Presigning API', () => {
 });
 
 describe('SLA Escalation Runner Job', () => {
-  test('runSlaEscalationJob flags overdue reports and notifies supervisors', async () => {
+  test('runSlaEscalationJob flags overdue reports and notifies active admins', async () => {
     let updatedReport = false;
     let notificationSent = false;
 
@@ -413,9 +415,9 @@ describe('SLA Escalation Runner Job', () => {
         updatedReport = true;
         return { rowCount: 1 };
       }
-      if (text.includes('FROM supervisor_ward_assignments')) {
+      if (text.includes("FROM profiles WHERE role = 'admin' AND is_active = TRUE")) {
         return {
-          rows: [{ supervisor_id: sampleSupervisorId }],
+          rows: [{ id: sampleSupervisorId }],
         };
       }
       if (text.includes('INSERT INTO notifications')) {

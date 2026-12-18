@@ -3,7 +3,7 @@ import {
   resolveCollectionWard,
   assertActorAuthorizedForWard,
 } from '../services/wardAuthorization.js';
-import { dispatchRoleNotification } from '../services/notifications.js';
+
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -393,43 +393,7 @@ export async function approveVerification(req, res, next) {
     });
 
     // Notify ONLY the report creator (if linked) and active Admins
-    if (approvedRecord?.reportId) {
-      try {
-        const repRes = await query(
-          'SELECT id, report_number, reporter_id, address_description FROM waste_reports WHERE id = $1',
-          [approvedRecord.reportId]
-        );
-        const rep = repRes.rows[0];
-        if (rep?.reporter_id) {
-          await dispatchRoleNotification({
-            recipientId: rep.reporter_id,
-            recipientRole: 'citizen',
-            reportId: rep.id,
-            title: 'Dustbin Cleaned',
-            message: `Your reported dustbin at ${rep.address_description || 'your location'} has been verified clean.`,
-            type: 'TASK_COMPLETED',
-            isUserCompletion: true,
-          });
-        }
-        const adminProfiles = await query(
-          "SELECT id, role FROM profiles WHERE role IN ('admin', 'supervisor') AND is_active = TRUE"
-        );
-        for (const admin of adminProfiles.rows) {
-          await dispatchRoleNotification({
-            recipientId: admin.id,
-            recipientRole: admin.role,
-            reportId: approvedRecord.reportId,
-            title: 'Pickup Task Completed',
-            message: `Collection verified for report ${rep?.report_number || approvedRecord.reportId}.`,
-            type: 'TASK_COMPLETED',
-            isUserCompletion: false,
-          });
-        }
-      } catch (notifErr) {
-        console.warn('Verification approval notification dispatch failed:', notifErr.message);
-      }
-    }
-
+    res.locals.reportId=approvedRecord.reportId;
     res.status(200).json({
       status: 'success',
       data: approvedRecord.record,
@@ -581,43 +545,7 @@ export async function rejectVerification(req, res, next) {
       return { record: updateResult.rows[0], reportId: record.report_id };
     });
 
-    if (rejectedRecord?.reportId) {
-      try {
-        const repRes = await query(
-          'SELECT id, report_number, reporter_id, address_description FROM waste_reports WHERE id = $1',
-          [rejectedRecord.reportId]
-        );
-        const rep = repRes.rows[0];
-        if (rep?.reporter_id) {
-          await dispatchRoleNotification({
-            recipientId: rep.reporter_id,
-            recipientRole: 'citizen',
-            reportId: rep.id,
-            title: 'Collection Proof Rejected',
-            message: `Collection proof for ${rep.address_description || 'your report'} was rejected and reassigned.`,
-            type: 'report_update',
-            isUserCompletion: false,
-          });
-        }
-        const adminProfiles = await query(
-          "SELECT id, role FROM profiles WHERE role IN ('admin', 'supervisor') AND is_active = TRUE"
-        );
-        for (const admin of adminProfiles.rows) {
-          await dispatchRoleNotification({
-            recipientId: admin.id,
-            recipientRole: admin.role,
-            reportId: rejectedRecord.reportId,
-            title: 'Proof Rejected — Reassigned',
-            message: `Collection proof rejected for report ${rep?.report_number || rejectedRecord.reportId}.`,
-            type: 'report_update',
-            isUserCompletion: false,
-          });
-        }
-      } catch (notifErr) {
-        console.warn('Verification rejection notification dispatch failed:', notifErr.message);
-      }
-    }
-
+    res.locals.reportId=rejectedRecord.reportId;
     res.status(200).json({
       status: 'success',
       data: rejectedRecord.record,

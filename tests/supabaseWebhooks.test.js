@@ -379,7 +379,7 @@ describe('Supabase Edge Function: clerk-webhook', () => {
     assert.equal(body.data.is_active, false);
   });
 
-  test('user.created webhook for srujanhariwal464@gmail.com assigns admin role', async () => {
+  test('user.created webhook for srujanhariwal464@gmail.com cannot elevate by email', async () => {
     setWebhookVerifier(() => {
       return {
         type: 'user.created',
@@ -431,11 +431,11 @@ describe('Supabase Edge Function: clerk-webhook', () => {
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.status, 'success');
-    assert.equal(body.data.role, 'admin');
-    assert.equal(capturedRole, 'admin');
+    assert.equal(body.data.role, 'citizen');
+    assert.equal(capturedRole, 'citizen');
   });
 
-  test('user.created webhook for sngangur123@gmail.com assigns admin role', async () => {
+  test('user.created webhook for sngangur123@gmail.com cannot elevate by email', async () => {
     setWebhookVerifier(() => {
       return {
         type: 'user.created',
@@ -487,7 +487,7 @@ describe('Supabase Edge Function: clerk-webhook', () => {
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.status, 'success');
-    assert.equal(body.data.role, 'admin');
-    assert.equal(capturedRole, 'admin');
+    assert.equal(body.data.role, 'citizen');
+    assert.equal(capturedRole, 'citizen');
   });
 });

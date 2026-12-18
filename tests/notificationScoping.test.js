@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import app from '../src/app.js';
 import { setPool, closePool } from '../src/config/database.js';
 import {
-  registerClient,
+  registerClient,invalidateBoards,
   clearAllConnections,
   broadcastToRole,
   createNotification,
@@ -87,212 +87,18 @@ describe('Notification Recipient Scoping & Isolation', () => {
     assert.equal(dbCalled.length, 0);
   });
 
-  test('Scenario 1-4: User A & User B reports and status updates isolate notifications per recipient and Admin', async () => {
-    const ssePayloads = {
-      [userAId]: [],
-      [userBId]: [],
-      [adminId]: [],
-    };
-    registerClient(userAId, 'citizen', { write: (d) => ssePayloads[userAId].push(d) });
-    registerClient(userBId, 'citizen', { write: (d) => ssePayloads[userBId].push(d) });
-    registerClient(adminId, 'admin', { write: (d) => ssePayloads[adminId].push(d) });
-
-    const storedReports = new Map();
-    const storedNotifications = [];
-    let notifSeq = 1;
-
-    setPool({
-      end: async () => {},
-      async connect() {
-        return {
-          query: async (sql, params) => {
-            if (sql.includes('INSERT INTO waste_reports')) {
-              const id = params[0].includes(reportAId) ? reportAId : (storedReports.has(reportAId) ? reportBId : reportAId);
-              const report = {
-                id,
-                report_number: params[0],
-                reporter_id: params[1],
-                ward_id: params[2],
-                category_id: params[4],
-                address_description: params[7],
-                description: params[8],
-                status: 'submitted',
-                priority: params[11],
-                created_at: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
-              };
-              storedReports.set(id, report);
-              return { rows: [report] };
-            }
-            if (sql.includes('SELECT id, status, deleted_at FROM waste_reports')) {
-              const rep = storedReports.get(params[0]);
-              return { rows: rep ? [{ id: rep.id, status: rep.status, deleted_at: null }] : [] };
-            }
-            if (sql.includes('UPDATE waste_reports')) {
-              const newStatus = params[0];
-              const id = params[1];
-              const rep = storedReports.get(id);
-              if (!rep) return { rows: [] };
-              rep.status = newStatus;
-              return { rows: [rep] };
-            }
-            if (sql.includes('INSERT INTO notifications')) {
-              const row = {
-                id: `00000000-0000-0000-0000-${String(notifSeq++).padStart(12, '0')}`,
-                recipient_id: params[0],
-                recipient_role: params[1],
-                report_id: params[2],
-                title: params[3],
-                message: params[4],
-                type: params[5],
-                entity_type: params[6],
-                entity_id: params[7],
-                is_read: false,
-                read_at: null,
-                created_at: new Date().toISOString(),
-              };
-              storedNotifications.push(row);
-              return { rows: [row] };
-            }
-            return { rows: [] };
-          },
-          release: () => {},
-        };
-      },
-      async query(sql, params) {
-        if (sql.includes('SELECT full_name FROM profiles WHERE id = $1')) {
-          return { rows: [{ full_name: params[0] === userAId ? 'User A' : 'User B' }] };
-        }
-        if (sql.includes("WHERE role IN ('admin', 'supervisor')") || sql.includes("WHERE (role = 'admin' OR role = 'supervisor')")) {
-          return { rows: [{ id: adminId, role: 'admin' }] };
-        }
-        if (sql.includes("WHERE role = 'driver'")) {
-          return { rows: [] };
-        }
-        if (sql.includes('INSERT INTO notifications')) {
-          const row = {
-            id: `00000000-0000-0000-0000-${String(notifSeq++).padStart(12, '0')}`,
-            recipient_id: params[0],
-            recipient_role: params[1],
-            report_id: params[2],
-            title: params[3],
-            message: params[4],
-            type: params[5],
-            entity_type: params[6],
-            entity_id: params[7],
-            is_read: false,
-            read_at: null,
-            created_at: new Date().toISOString(),
-          };
-          storedNotifications.push(row);
-          return { rows: [row] };
-        }
-        if (sql.includes('SELECT COUNT(*)::int AS count FROM notifications WHERE recipient_id = $1 AND is_read = FALSE')) {
-          return { rows: [{ count: storedNotifications.filter((n) => n.recipient_id === params[0] && !n.is_read).length }] };
-        }
-        if (sql.includes('SELECT COUNT(*)::int AS count FROM notifications WHERE recipient_id = $1')) {
-          return { rows: [{ count: storedNotifications.filter((n) => n.recipient_id === params[0]).length }] };
-        }
-        if (sql.includes('FROM notifications') && sql.includes('WHERE recipient_id = $1')) {
-          return { rows: storedNotifications.filter((n) => n.recipient_id === params[0]) };
-        }
-        return { rows: [] };
-      },
-    });
-
-    // 1. User A reports an issue -> ONLY Admin gets notified; User B & User A get no NEW_REPORT
-    const resA = await fetch(`${baseUrl}/api/v1/reports`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${userAId}`,
-        'x-test-role': 'citizen',
-      },
-      body: JSON.stringify({
-        ward_id: wardId,
-        category_id: categoryId,
-        latitude: 12.9716,
-        longitude: 77.5946,
-        address_description: 'User A Street',
-        description: 'Overflowing bin A',
-        priority: 'high',
-      }),
-    });
-    assert.equal(resA.status, 201);
-    assert.equal(ssePayloads[adminId].length, 1);
-    assert.equal(ssePayloads[userAId].length, 0);
-    assert.equal(ssePayloads[userBId].length, 0);
-
-    // 2. Admin marks User A's report as Verified -> User A & Admin get notified; User B gets nothing
-    const verifyRes = await fetch(`${baseUrl}/api/v1/reports/${reportAId}/status`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminId}`,
-        'x-test-role': 'admin',
-      },
-      body: JSON.stringify({ status: 'verified' }),
-    });
-    assert.equal(verifyRes.status, 200);
-    assert.equal(ssePayloads[userBId].length, 0, 'User B must not receive any notification for User A report verification');
-
-    // Admin advances User A's report to assigned -> in_progress -> resolved (Completed)
-    for (const nextStatus of ['assigned', 'in_progress', 'resolved']) {
-      const r = await fetch(`${baseUrl}/api/v1/reports/${reportAId}/status`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminId}`,
-          'x-test-role': 'admin',
-        },
-        body: JSON.stringify({ status: nextStatus }),
-      });
-      assert.equal(r.status, 200);
-    }
-
-    assert.ok(ssePayloads[userAId].some((d) => d.includes('TASK_COMPLETED')), 'User A must receive completion SSE');
-    assert.equal(ssePayloads[userBId].length, 0, 'User B must receive ZERO SSE messages for User A lifecycle');
-
-    // 3. User B reports their own issue -> Admin gets notified; User A gets nothing new
-    const userACountBeforeB = storedNotifications.filter((n) => n.recipient_id === userAId).length;
-    const resB = await fetch(`${baseUrl}/api/v1/reports`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${userBId}`,
-        'x-test-role': 'citizen',
-      },
-      body: JSON.stringify({
-        ward_id: wardId,
-        category_id: categoryId,
-        latitude: 12.972,
-        longitude: 77.595,
-        address_description: 'User B Street',
-        description: 'Damaged bin B',
-        priority: 'medium',
-      }),
-    });
-    assert.equal(resB.status, 201);
-    const userACountAfterB = storedNotifications.filter((n) => n.recipient_id === userAId).length;
-    assert.equal(userACountAfterB, userACountBeforeB, 'User A must get NO notification when User B creates a report');
-
-    // 4. Fetch GET /api/v1/notifications as each role and confirm strict isolation
-    const listA = await fetch(`${baseUrl}/api/v1/notifications`, {
-      headers: { Authorization: `Bearer ${userAId}`, 'x-test-role': 'citizen' },
-    }).then((r) => r.json());
-    assert.ok(listA.data.notifications.length > 0);
-    assert.ok(listA.data.notifications.every((n) => n.recipient_id === userAId && n.report_id === reportAId));
-
-    const listB = await fetch(`${baseUrl}/api/v1/notifications`, {
-      headers: { Authorization: `Bearer ${userBId}`, 'x-test-role': 'citizen' },
-    }).then((r) => r.json());
-    assert.equal(listB.data.notifications.length, 0, 'User B has no status notifications yet and sees none of User A');
-
-    const listAdmin = await fetch(`${baseUrl}/api/v1/notifications`, {
-      headers: { Authorization: `Bearer ${adminId}`, 'x-test-role': 'admin' },
-    }).then((r) => r.json());
-    assert.ok(listAdmin.data.notifications.some((n) => n.report_id === reportAId && n.type === 'NEW_REPORT'));
-    assert.ok(listAdmin.data.notifications.some((n) => n.report_id === reportBId && n.type === 'NEW_REPORT'));
-    assert.ok(listAdmin.data.notifications.some((n) => n.report_id === reportAId && n.type === 'TASK_COMPLETED'));
+  test('Report invalidation sends no data to another citizen and includes no report details',async()=>{
+    const events=new Map();
+    for(const id of [userAId,userBId,adminId])registerClient(id,id===adminId?'admin':'citizen',{write:msg=>events.set(id,msg)});
+    setPool({query:async(sql,params)=>{
+      assert.deepEqual(params,[reportAId]);
+      assert.match(sql,/p.id=r.reporter_id OR p.role='admin'/);
+      return {rows:[{id:userAId},{id:adminId}]};
+    },end:async()=>{}});
+    await invalidateBoards(reportAId);
+    assert.equal(events.size,2);
+    assert.equal(events.has(userBId),false);
+    assert.match(events.get(adminId),/event: refresh/);
+    assert.equal(events.get(userAId),'event: refresh\ndata: {}\n\n');
   });
 });

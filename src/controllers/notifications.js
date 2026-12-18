@@ -176,7 +176,7 @@ export async function streamNotifications(req, res, next) {
     // Support query parameter token for browser EventSource
     if (!user && req.query.token) {
       const token = String(req.query.token).trim();
-      if (isUUID(token) && process.env.NODE_ENV !== 'production') {
+      if (isUUID(token) && process.env.NODE_TEST_CONTEXT && process.env.NODE_ENV !== 'production') {
         const profileRes = await query('SELECT id, role, is_active FROM profiles WHERE id = $1', [token]);
         if (profileRes.rows.length > 0 && profileRes.rows[0].is_active) {
           user = profileRes.rows[0];

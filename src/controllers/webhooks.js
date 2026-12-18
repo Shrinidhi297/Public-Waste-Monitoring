@@ -152,7 +152,7 @@ export function getAdminEmails() {
   if (process.env.ADMIN_EMAILS) {
     return process.env.ADMIN_EMAILS.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
   }
-  return ['sngangur123@gmail.com', 'srujanhariwal464@gmail.com'];
+  return [];
 }
 export const ADMIN_EMAILS = getAdminEmails();
 
@@ -212,55 +212,6 @@ export function extractClerkUserData(data) {
  */
 async function handleUserCreated(data) {
   const { clerkUserId, email, fullName, phoneNumber } = extractClerkUserData(data);
-  const adminList = getAdminEmails();
-  const isAdmin = adminList.includes(email.toLowerCase());
-
-  if (isAdmin) {
-    const existing = await query(
-      'SELECT id FROM profiles WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) LIMIT 1',
-      [email]
-    );
-
-    if (existing.rows && existing.rows.length > 0) {
-      const updateSql = `
-        UPDATE profiles
-        SET
-          clerk_user_id = $1,
-          full_name = $2,
-          phone_number = COALESCE($3, phone_number),
-          role = 'admin',
-          is_active = TRUE,
-          updated_at = NOW()
-        WHERE id = $4
-        RETURNING id, clerk_user_id, email, full_name, role, ward_id, is_active
-      `;
-      const result = await query(updateSql, [clerkUserId, fullName, phoneNumber, existing.rows[0].id]);
-      return result.rows[0];
-    }
-
-    const insertAdminSql = `
-      INSERT INTO profiles (
-        clerk_user_id,
-        email,
-        full_name,
-        phone_number,
-        role,
-        is_active
-      )
-      VALUES ($1, $2, $3, $4, 'admin', TRUE)
-      ON CONFLICT (clerk_user_id) DO UPDATE
-      SET
-        email = EXCLUDED.email,
-        full_name = EXCLUDED.full_name,
-        phone_number = COALESCE(EXCLUDED.phone_number, profiles.phone_number),
-        role = 'admin',
-        updated_at = NOW()
-      RETURNING id, clerk_user_id, email, full_name, role, ward_id, is_active
-    `;
-    const result = await query(insertAdminSql, [clerkUserId, email, fullName, phoneNumber]);
-    return result.rows[0];
-  }
-
   // Security: New Clerk users ALWAYS receive default role 'citizen'.
   // Even if untrusted metadata contains a role, it is never granted here.
   const insertSql = `
@@ -289,27 +240,6 @@ async function handleUserCreated(data) {
 
 async function handleUserUpdated(data) {
   const { clerkUserId, email, fullName, phoneNumber } = extractClerkUserData(data);
-  const isAdmin = getAdminEmails().includes(email.toLowerCase());
-
-  if (isAdmin) {
-    const updateAdminSql = `
-      UPDATE profiles
-      SET
-        email = $2,
-        full_name = $3,
-        phone_number = COALESCE($4, phone_number),
-        role = 'admin',
-        updated_at = NOW()
-      WHERE clerk_user_id = $1
-      RETURNING id, clerk_user_id, email, full_name, role, ward_id, is_active
-    `;
-    const result = await query(updateAdminSql, [clerkUserId, email, fullName, phoneNumber]);
-    if (result.rows.length === 0) {
-      return handleUserCreated(data);
-    }
-    return result.rows[0];
-  }
-
   const updateSql = `
     UPDATE profiles
     SET

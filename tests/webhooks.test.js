@@ -613,7 +613,7 @@ describe('POST /api/v1/webhooks/clerk', () => {
     assert.equal(body.data.profile.clerk_user_id, 'user_injected_123');
   });
 
-  test('user.created webhook for srujanhariwal464@gmail.com assigns admin role', async () => {
+  test('user.created webhook for srujanhariwal464@gmail.com does not grant admin by email', async () => {
     let capturedSql = '';
     let capturedParams = [];
 
@@ -631,7 +631,7 @@ describe('POST /api/v1/webhooks/clerk', () => {
               clerk_user_id: 'user_clerk_srujan_test',
               email: 'srujanhariwal464@gmail.com',
               full_name: 'Srujan Hariwal',
-              role: 'admin',
+              role: 'citizen',
               is_active: true,
             },
           ],
@@ -667,11 +667,11 @@ describe('POST /api/v1/webhooks/clerk', () => {
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.status, 'success');
-    assert.equal(body.data.profile.role, 'admin');
-    assert.ok(capturedSql.includes("'admin'"));
+    assert.equal(body.data.profile.role, 'citizen');
+    assert.ok(capturedSql.includes("'citizen'"));
   });
 
-  test('user.created webhook for sngangur123@gmail.com assigns admin role', async () => {
+  test('user.created webhook for sngangur123@gmail.com does not grant admin by email', async () => {
     let capturedSql = '';
 
     setPool({
@@ -687,7 +687,7 @@ describe('POST /api/v1/webhooks/clerk', () => {
               clerk_user_id: 'user_clerk_sngangur_test',
               email: 'sngangur123@gmail.com',
               full_name: 'Shrinidhi Gangur',
-              role: 'admin',
+              role: 'citizen',
               is_active: true,
             },
           ],
@@ -723,7 +723,7 @@ describe('POST /api/v1/webhooks/clerk', () => {
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.status, 'success');
-    assert.equal(body.data.profile.role, 'admin');
-    assert.ok(capturedSql.includes("'admin'"));
+    assert.equal(body.data.profile.role, 'citizen');
+    assert.ok(capturedSql.includes("'citizen'"));
   });
 });

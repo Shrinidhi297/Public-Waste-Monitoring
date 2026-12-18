@@ -277,7 +277,7 @@ describe('User Profiles & Real Personnel Endpoints', () => {
     assert.equal(insertedRole, 'citizen');
   });
 
-  it('POST /reports/sync-profile grants admin role when email is verified directly inside Clerk JWT claims', async () => {
+  it('POST /reports/sync-profile does not elevate when email is verified directly inside Clerk JWT claims', async () => {
     let insertedRole = null;
     const mockDb = {
       query: async (sql, params) => {
@@ -325,7 +325,7 @@ describe('User Profiles & Real Personnel Endpoints', () => {
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.status, 'success');
-    assert.equal(body.data.role, 'admin');
-    assert.equal(insertedRole, 'admin');
+    assert.equal(body.data.role, 'citizen');
+    assert.equal(insertedRole, 'citizen');
   });
 });

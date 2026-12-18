@@ -313,3 +313,11 @@ export async function dispatchRoleNotification({
 
   return { stored, deliveredRealtime };
 }
+
+export async function invalidateBoards(reportId){
+  if(!activeUserConnections.size)return;
+  const {rows}=await defaultQuery("SELECT p.id FROM profiles p JOIN waste_reports r ON r.id=$1 WHERE p.is_active AND (p.id=r.reporter_id OR p.role='admin')",[reportId]);
+  for(const {id} of rows) for(const stream of activeUserConnections.get(id)||[]){
+    if(!stream.destroyed && !stream.writableEnded)stream.write('event: refresh\ndata: {}\n\n');
+  }
+}

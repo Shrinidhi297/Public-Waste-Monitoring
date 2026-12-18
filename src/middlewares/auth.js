@@ -69,7 +69,7 @@ export async function verifyClerkToken(token, options = getClerkVerifyOptions())
  * 1. If req.user is already established by trusted upstream middleware, proceed.
  * 2. If no Authorization header is present, proceed (req.user remains undefined; protected routes will return 401).
  * 3. Validate Authorization header format ("Bearer <token>"). Reject malformed headers with HTTP 401.
- * 4. In development/testing (NODE_ENV !== 'production'), allow mock Bearer UUIDs for isolated unit tests.
+ * 4. In the isolated Node test runner, allow mock Bearer UUIDs for isolated unit tests.
  *    In production (NODE_ENV === 'production'), mock UUIDs are strictly rejected with HTTP 401.
  * 5. Cryptographically verify the Clerk JWT (signature, expiry, issuer, audience).
  * 6. Query PostgreSQL `profiles` table to map verified Clerk `sub` (clerk_user_id) to the internal profile.
@@ -102,9 +102,9 @@ export async function extractAuth(req, res, next) {
       return next(err);
     }
 
-    // Isolated development/test mock bypass: ONLY permitted if token is a bare UUID and NODE_ENV !== 'production'
+    // Isolated test mock bypass: ONLY permitted if token is a bare UUID and NODE_ENV !== 'production'
     if (isUUID(token)) {
-      if (process.env.NODE_ENV === 'production') {
+      if (!process.env.NODE_TEST_CONTEXT || process.env.NODE_ENV === 'production') {
         const err = new Error('Authentication required. Mock authentication is strictly disabled in production.');
         err.statusCode = 401;
         return next(err);
@@ -142,6 +142,10 @@ export async function extractAuth(req, res, next) {
       [clerkUserId]
     );
 
+    if (!profileResult.rows.length && req.method === 'POST' && req.path === '/api/v1/reports/sync-profile') {
+      req.clerkClaims = verifiedPayload;
+      return next();
+    }
     if (profileResult.rows.length === 0) {
       const err = new Error('Authentication required. User profile not found for authenticated Clerk identity.');
       err.statusCode = 401;

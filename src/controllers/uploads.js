@@ -1,82 +1,132 @@
-import { randomBytes } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { query } from '../config/database.js';
 
-const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
-const ALLOWED_FOLDERS = new Set(['reports', 'evidence']);
+const MAX = 5 * 1024 * 1024;
+const types = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+const fail = (statusCode, message) => {
+  throw Object.assign(new Error(message), { statusCode });
+};
 
-/**
- * POST /api/v1/uploads/presigned-url
- * Generate a validated, isolated upload path and presigned storage metadata.
- * Enforces image-only MIME types, maximum 5MB size limit, and user folder isolation.
- */
-export async function getPresignedUploadUrl(req, res, next) {
-  try {
-    const actor = req.user;
-    if (!actor || !actor.id) {
-      const err = new Error('Authentication required.');
-      err.statusCode = 401;
-      return next(err);
-    }
+function config() {
+  const {
+    SUPABASE_URL,
+    SUPABASE_SERVICE_ROLE_KEY: key,
+    SUPABASE_STORAGE_BUCKET: bucket = 'waste-photos',
+  } = process.env;
+  if (!key || !SUPABASE_URL || !/^[a-zA-Z0-9_-]+$/.test(bucket))
+    fail(503, 'Photo storage is not configured.');
+  return { base: new URL('/storage/v1', SUPABASE_URL).href, bucket, key };
+}
 
-    const { file_name, file_type, file_size, folder = 'reports' } = req.body || {};
+async function storage(route, body) {
+  const { key, base } = config();
+  const response = await fetch(base + route, {
+    headers: { Authorization: 'Bearer ' + key, apikey: key, 'Content-Type': 'application/json' },
+    method: body ? 'POST' : 'GET',
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15000),
+    redirect: 'error',
+  }).catch(() => fail(503, 'Photo storage unavailable.'));
+  if (!response.ok)
+    fail(response.status === 404 ? 422 : 503, 'Storage request failed. Check the photo and retry.');
+  return response;
+}
 
-    if (!file_name || typeof file_name !== 'string') {
-      const err = new Error('file_name is required.');
-      err.statusCode = 400;
-      return next(err);
-    }
-
-    if (!file_type || !ALLOWED_MIME_TYPES.has(file_type.toLowerCase())) {
-      const err = new Error(
-        `Invalid file_type: "${file_type}". Only image/jpeg, image/png, and image/webp are allowed.`
-      );
-      err.statusCode = 400;
-      return next(err);
-    }
-
-    const size = parseInt(file_size, 10);
-    if (isNaN(size) || size <= 0 || size > MAX_FILE_SIZE_BYTES) {
-      const err = new Error(
-        `Invalid file_size. File size must be between 1 byte and 5MB (${MAX_FILE_SIZE_BYTES} bytes).`
-      );
-      err.statusCode = 400;
-      return next(err);
-    }
-
-    if (!ALLOWED_FOLDERS.has(folder)) {
-      const err = new Error('Invalid folder. Allowed values: "reports", "evidence".');
-      err.statusCode = 400;
-      return next(err);
-    }
-
-    if (folder === 'evidence' && !['driver', 'supervisor', 'admin'].includes(actor.role)) {
-      const err = new Error('Forbidden. Only drivers, supervisors, and admins can upload collection evidence.');
-      err.statusCode = 403;
-      return next(err);
-    }
-
-    // Sanitize filename to prevent directory traversal or unsafe characters
-    const sanitizedName = file_name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100);
-    const uniqueToken = randomBytes(8).toString('hex');
-    const objectPath = `${folder}/${actor.id}/${Date.now()}_${uniqueToken}_${sanitizedName}`;
-    const bucket = 'waste-media';
-
-    const supabaseUrl = (process.env.SUPABASE_URL || 'https://supabase.local').replace(/\/+$/, '');
-    const uploadUrl = `${supabaseUrl}/storage/v1/object/${bucket}/${objectPath}`;
-    const publicUrl = `${supabaseUrl}/storage/v1/object/public/${bucket}/${objectPath}`;
-
-    res.status(200).json({
-      status: 'success',
-      data: {
-        bucket,
-        path: objectPath,
-        upload_url: uploadUrl,
-        public_url: publicUrl,
-        file_type: file_type.toLowerCase(),
-        max_bytes: MAX_FILE_SIZE_BYTES,
-      },
-    });
-  } catch (err) {
-    next(err);
+export async function getPresignedUploadUrl(req, res) {
+  if (!req.user) fail(401, 'Authentication required.');
+  const { file_name, file_type, file_size, folder = 'reports', assignment_id } = req.body || {};
+  if (!Object.hasOwn(types, file_type)) fail(400, 'Invalid file_type. Choose a JPEG, PNG or WebP image.');
+  if (!Number.isInteger(file_size) || file_size < 1 || file_size > MAX)
+    fail(400, 'File size must be between 1 byte and 5 MB.');
+  if (!file_name || !['reports', 'evidence'].includes(folder))
+    fail(400, 'Choose a JPEG, PNG or WebP image up to 5 MB.');
+  if (folder === 'evidence') {
+    if (req.user.role !== 'admin') fail(403, 'Admin required.');
+    const task = await query(
+      "SELECT id FROM collection_assignments WHERE id::text=$1 AND status='in_progress'",
+      [assignment_id],
+    );
+    if (!task.rows.length) fail(409, 'Start this collection before uploading proof.');
   }
+  const { base, bucket } = config();
+  const path = [
+    folder,
+    req.user.id,
+    ...(folder === 'evidence' ? [assignment_id] : []),
+    randomUUID() + '.' + types[file_type],
+  ].join('/');
+  const { url } = await (await storage('/object/upload/sign/' + bucket + '/' + path, {})).json();
+  const token = new URL(url, base).searchParams.get('token');
+  if (!token) fail(503, 'Storage did not sign the upload.');
+  res.json({
+    status: 'success',
+    data: {
+      path,
+      bucket,
+      upload_url: base + '/object/upload/sign/' + bucket + '/' + path + '?token=' + encodeURIComponent(token),
+    },
+  });
+}
+
+// Accept only server-scoped object keys, never caller-supplied remote URLs.
+export async function verifyObject(path, actor, assignment) {
+  const prefix = assignment ? 'evidence/' + actor + '/' + assignment + '/' : 'reports/' + actor + '/';
+  if (
+    typeof path !== 'string' ||
+    !path.startsWith(prefix) ||
+    !/^[a-f0-9-]{36}\.(jpg|png|webp)$/.test(path.slice(prefix.length))
+  )
+    fail(422, 'Upload a photo for this request first.');
+  const response = await storage('/object/authenticated/' + config().bucket + '/' + path);
+  const size = Number(response.headers.get('content-length'));
+  if (size > MAX) {
+    await response.body.cancel();
+    fail(413, 'Image exceeds 5 MB.');
+  }
+  let total = 0,
+    head = Buffer.alloc(0);
+  for await (const chunk of response.body) {
+    total += chunk.length;
+    if (total > MAX) fail(413, 'Image exceeds 5 MB.');
+    if (head.length < 12) head = Buffer.concat([head, chunk.subarray(0, 12)]);
+  }
+  const ext = types[response.headers.get('content-type')?.split(';')[0]];
+  const magic = head.toString('hex');
+  if (
+    !ext ||
+    !path.endsWith('.' + ext) ||
+    total < 12 ||
+    !(ext === 'jpg'
+      ? magic.startsWith('ffd8ff')
+      : ext === 'png'
+        ? magic.startsWith('89504e470d0a1a0a')
+        : magic.startsWith('52494646') && head.toString('ascii', 8, 12) === 'WEBP')
+  )
+    fail(422, 'Invalid image format.');
+}
+
+export async function signPhotos(rows) {
+  const fields = ['photo_url', 'proof_photo_url'];
+  const paths = [
+    ...new Set(
+      rows
+        .flatMap((r) => fields.map((f) => r[f]))
+        .filter((p) => /^(reports|evidence)\/[a-f0-9/-]+\.(jpg|png|webp)$/.test(p)),
+    ),
+  ];
+  if (!paths.length) return;
+  if (paths.length > 100) {
+    for (let offset = 0; offset < rows.length; offset += 50)
+      await signPhotos(rows.slice(offset, offset + 50));
+    return;
+  }
+  const { base, bucket } = config();
+  const signed = await (await storage('/object/sign/' + bucket, { paths, expiresIn: 900 })).json();
+  const links = new Map(signed.filter((s) => s.signedURL).map((s) => [s.path, base + s.signedURL]));
+  for (const row of rows)
+    for (const field of fields)
+      if (paths.includes(row[field])) {
+        row[field] = links.get(row[field]) || null;
+        if (!row[field]) row.media_unavailable = true;
+      }
 }

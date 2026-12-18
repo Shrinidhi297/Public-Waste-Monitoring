@@ -1,3 +1,4 @@
+import {verifyObject} from './uploads.js';
 import { query, withTransaction } from '../config/database.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -171,7 +172,20 @@ export async function createAssignment(req, res, next) {
         }
 
         report = reportResult.rows[0];
-        if (report.status !== 'verified') {
+        // Both events commit with dispatch. A second attempt is legal only after rejection.
+        if(report.status==='submitted' && req.body.validate_report===true){
+          await client.query("UPDATE waste_reports SET status='verified' WHERE id=$1",[report_id]);
+          await client.query("INSERT INTO report_status_history(report_id,previous_status,new_status,changed_by,reason) VALUES ($1,'submitted','verified',$2,'Report validated for dispatch')",[report_id,assignedBy]);
+          report.status='verified';
+        }
+        if(report.status==='in_progress' && req.body.rejected_record_id){
+          const prior=await client.query(`SELECT c.id FROM collection_assignments a
+            JOIN collection_records c ON c.assignment_id=a.id
+            WHERE a.report_id=$1 AND c.verification_status='rejected' AND c.id::text=$2
+            AND a.id=(SELECT id FROM collection_assignments WHERE report_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1)`,
+            [report_id,req.body.rejected_record_id]);
+          if(!prior.rows.length) throw Object.assign(new Error('This rejection is no longer current.'),{statusCode:409});
+        } else if (report.status !== 'verified') {
           const err = new Error(
             `Cannot assign report with status '${report.status}'. Reports must be in 'verified' status before assignment.`
           );
@@ -300,10 +314,10 @@ export async function createAssignment(req, res, next) {
         const updateReportSql = `
           UPDATE waste_reports
           SET status = 'assigned', updated_at = NOW()
-          WHERE id = $1 AND status = 'verified' AND deleted_at IS NULL
+          WHERE id = $1 AND status = $2 AND deleted_at IS NULL
           RETURNING id
         `;
-        const updateResult = await client.query(updateReportSql, [report_id]);
+        const updateResult = await client.query(updateReportSql, [report_id,report.status]);
 
         if (updateResult.rows.length === 0) {
           const conflictErr = new Error('Concurrent status modification detected for waste report.');
@@ -323,7 +337,7 @@ export async function createAssignment(req, res, next) {
         `;
         await client.query(historySql, [
           report_id,
-          'verified',
+          report.status,
           'assigned',
           assignedBy,
           trimmedNotes || `Assigned for collection dispatch (${assignment.assignment_code})`,
@@ -333,6 +347,7 @@ export async function createAssignment(req, res, next) {
       return assignment;
     });
 
+    res.locals.reportId=createdAssignment.report_id;
     res.status(201).json({
       status: 'success',
       data: createdAssignment,
@@ -760,6 +775,7 @@ export async function startAssignment(req, res, next) {
       return startedAssignment;
     });
 
+    res.locals.reportId=updatedAssignment.report_id;
     res.status(200).json({
       status: 'success',
       data: updatedAssignment,
@@ -797,7 +813,6 @@ export async function completeAssignment(req, res, next) {
     // 3. Body validation
     const {
       after_photo_url,
-      before_photo_url,
       weight_collected_kg,
       driver_notes,
     } = req.body || {};
@@ -809,9 +824,8 @@ export async function completeAssignment(req, res, next) {
     }
 
     const trimmedAfterPhoto = after_photo_url.trim();
-    const trimmedBeforePhoto = typeof before_photo_url === 'string' && before_photo_url.trim().length > 0
-      ? before_photo_url.trim()
-      : null;
+    await verifyObject(trimmedAfterPhoto,actor.id,id);
+
 
     let parsedWeight = null;
     if (weight_collected_kg !== undefined && weight_collected_kg !== null) {
@@ -891,9 +905,9 @@ export async function completeAssignment(req, res, next) {
           after_photo_url,
           driver_notes,
           collected_at,
-          verification_status
+          verification_status,submitted_by
         )
-        VALUES ($1, $2, $3, $4, $5, NOW(), 'pending')
+        VALUES ($1, $2, (SELECT photo_url FROM waste_reports WHERE id=$3), $4, $5, NOW(), 'pending',$6)
         RETURNING
           id,
           assignment_id,
@@ -911,9 +925,9 @@ export async function completeAssignment(req, res, next) {
       const recordResult = await client.query(insertRecordSql, [
         assignment.id,
         parsedWeight,
-        trimmedBeforePhoto,
+        assignment.report_id,
         trimmedAfterPhoto,
-        trimmedDriverNotes,
+        trimmedDriverNotes,actor.id,
       ]);
       const record = recordResult.rows[0];
 
@@ -953,6 +967,7 @@ export async function completeAssignment(req, res, next) {
       };
     });
 
+    res.locals.reportId=completedResult.report_id;
     res.status(200).json({
       status: 'success',
       data: completedResult,

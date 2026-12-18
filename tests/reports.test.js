@@ -1,8 +1,13 @@
+import './storage-fixture.js';
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import app from '../src/app.js';
 import { setPool, closePool } from '../src/config/database.js';
 
+function authorized(url,options={}){
+  const actor=options.method==='POST'?sampleReporterId:sampleStaffId;
+  return fetch(url,{...options,headers:{...options.headers,Authorization:'Bearer '+actor}});
+}
 let server;
 let baseUrl;
 
@@ -42,7 +47,7 @@ describe('POST /api/v1/reports', () => {
     address_description: 'Near Central Market Gate 1',
     description: 'Overflowing waste bin attracting pests',
     priority: 'high',
-    photo_url: 'https://example.com/photos/waste1.jpg',
+    photo_url: `reports/${sampleReporterId}/${sampleReportId}.jpg`,
   };
 
   test('successfully creates a report and initial status history in a transaction', async () => {
@@ -60,7 +65,7 @@ describe('POST /api/v1/reports', () => {
       longitude: '77.5946000',
       address_description: 'Near Central Market Gate 1',
       description: 'Overflowing waste bin attracting pests',
-      photo_url: 'https://example.com/photos/waste1.jpg',
+      photo_url: `reports/${sampleReporterId}/${sampleReportId}.jpg`,
       status: 'submitted',
       priority: 'high',
       resolved_at: null,
@@ -86,7 +91,7 @@ describe('POST /api/v1/reports', () => {
       end: async () => {},
     });
 
-    const res = await fetch(`${baseUrl}/api/v1/reports`, {
+    const res = await authorized(`${baseUrl}/api/v1/reports`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(validPayload),
@@ -116,11 +121,11 @@ describe('POST /api/v1/reports', () => {
       { payload: { ...validPayload, priority: 'critical' }, expected: /priority must be one of/i },
       { payload: { ...validPayload, category_id: 'bad-uuid' }, expected: /category_id must be a valid uuid/i },
       { payload: { ...validPayload, bin_id: 'bad-uuid' }, expected: /bin_id must be a valid uuid/i },
-      { payload: { ...validPayload, reporter_id: undefined }, expected: /reporter_id is required/i },
+      { payload: { ...validPayload, category_id: undefined }, expected: /valid category/i },
     ];
 
     for (const { payload, expected } of invalidCases) {
-      const res = await fetch(`${baseUrl}/api/v1/reports`, {
+      const res = await authorized(`${baseUrl}/api/v1/reports`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -152,7 +157,7 @@ describe('POST /api/v1/reports', () => {
       end: async () => {},
     });
 
-    const res = await fetch(`${baseUrl}/api/v1/reports`, {
+    const res = await authorized(`${baseUrl}/api/v1/reports`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(validPayload),
@@ -226,7 +231,7 @@ describe('GET /api/v1/reports', () => {
       end: async () => {},
     });
 
-    const res = await fetch(`${baseUrl}/api/v1/reports?page=1&limit=10`);
+    const res = await authorized(`${baseUrl}/api/v1/reports?page=1&limit=10`);
     assert.equal(res.status, 200);
 
     const body = await res.json();
@@ -259,7 +264,7 @@ describe('GET /api/v1/reports', () => {
     });
 
     const url = `${baseUrl}/api/v1/reports?ward_id=${sampleWardId}&status=submitted&priority=high&reporter_id=${sampleReporterId}`;
-    const res = await fetch(url);
+    const res = await authorized(url);
     assert.equal(res.status, 200);
 
     // Verify filter parameters were parameterized
@@ -284,7 +289,7 @@ describe('GET /api/v1/reports', () => {
     ];
 
     for (const q of invalidQueries) {
-      const res = await fetch(`${baseUrl}/api/v1/reports?${q}`);
+      const res = await authorized(`${baseUrl}/api/v1/reports?${q}`);
       assert.equal(res.status, 400);
       const body = await res.json();
       assert.equal(body.status, 'error');
@@ -299,7 +304,7 @@ describe('GET /api/v1/reports', () => {
       end: async () => {},
     });
 
-    const res = await fetch(`${baseUrl}/api/v1/reports`);
+    const res = await authorized(`${baseUrl}/api/v1/reports`);
     assert.equal(res.status, 500);
     const body = await res.json();
     assert.equal(body.status, 'error');
@@ -338,13 +343,13 @@ describe('GET /api/v1/reports/:id', () => {
     setPool({
       query: async (sql, params) => {
         capturedSql = sql;
-        assert.deepEqual(params, [sampleReportId]);
+        assert.deepEqual(params, [sampleReportId,null]);
         return { rows: [mockReport], rowCount: 1 };
       },
       end: async () => {},
     });
 
-    const res = await fetch(`${baseUrl}/api/v1/reports/${sampleReportId}`);
+    const res = await authorized(`${baseUrl}/api/v1/reports/${sampleReportId}`);
     assert.equal(res.status, 200);
 
     const body = await res.json();
@@ -354,7 +359,7 @@ describe('GET /api/v1/reports/:id', () => {
   });
 
   test('returns 400 when ID is not a valid UUID format', async () => {
-    const res = await fetch(`${baseUrl}/api/v1/reports/not-valid-uuid`);
+    const res = await authorized(`${baseUrl}/api/v1/reports/not-valid-uuid`);
     assert.equal(res.status, 400);
 
     const body = await res.json();
@@ -369,7 +374,7 @@ describe('GET /api/v1/reports/:id', () => {
     });
 
     const nonExistentId = '99999999-9999-9999-9999-999999999999';
-    const res = await fetch(`${baseUrl}/api/v1/reports/${nonExistentId}`);
+    const res = await authorized(`${baseUrl}/api/v1/reports/${nonExistentId}`);
     assert.equal(res.status, 404);
 
     const body = await res.json();
@@ -385,7 +390,7 @@ describe('GET /api/v1/reports/:id', () => {
       end: async () => {},
     });
 
-    const res = await fetch(`${baseUrl}/api/v1/reports/${sampleReportId}`);
+    const res = await authorized(`${baseUrl}/api/v1/reports/${sampleReportId}`);
     assert.equal(res.status, 500);
 
     const body = await res.json();
@@ -399,10 +404,7 @@ describe('PATCH /api/v1/reports/:id/status', () => {
   const permittedTransitions = [
     { from: 'submitted', to: 'verified', reason: 'Verified on-site by supervisor' },
     { from: 'submitted', to: 'rejected', reason: 'Duplicate report of same site' },
-    { from: 'verified', to: 'assigned', reason: 'Dispatched vehicle KA-01-E-1001' },
     { from: 'verified', to: 'rejected', reason: 'Site already cleared upon inspection' },
-    { from: 'assigned', to: 'in_progress', reason: 'Driver started collection route' },
-    { from: 'in_progress', to: 'resolved', reason: 'Collection completed and verified' },
   ];
 
   for (const { from, to, reason } of permittedTransitions) {
@@ -444,7 +446,7 @@ describe('PATCH /api/v1/reports/:id/status', () => {
         end: async () => {},
       });
 
-      const res = await fetch(`${baseUrl}/api/v1/reports/${sampleReportId}/status`, {
+      const res = await authorized(`${baseUrl}/api/v1/reports/${sampleReportId}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -472,6 +474,9 @@ describe('PATCH /api/v1/reports/:id/status', () => {
   }
 
   const forbiddenTransitions = [
+    {from:'verified',to:'assigned'},
+    {from:'assigned',to:'in_progress'},
+    {from:'in_progress',to:'resolved'},
     { from: 'submitted', to: 'in_progress' },
     { from: 'submitted', to: 'resolved' },
     { from: 'verified', to: 'submitted' },
@@ -501,7 +506,7 @@ describe('PATCH /api/v1/reports/:id/status', () => {
         end: async () => {},
       });
 
-      const res = await fetch(`${baseUrl}/api/v1/reports/${sampleReportId}/status`, {
+      const res = await authorized(`${baseUrl}/api/v1/reports/${sampleReportId}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -525,7 +530,7 @@ describe('PATCH /api/v1/reports/:id/status', () => {
     ];
 
     for (const body of invalidBodies) {
-      const res = await fetch(`${baseUrl}/api/v1/reports/${sampleReportId}/status`, {
+      const res = await authorized(`${baseUrl}/api/v1/reports/${sampleReportId}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -547,7 +552,7 @@ describe('PATCH /api/v1/reports/:id/status', () => {
     ];
 
     for (const { id, body, expected } of invalidCalls) {
-      const res = await fetch(`${baseUrl}/api/v1/reports/${id}/status`, {
+      const res = await authorized(`${baseUrl}/api/v1/reports/${id}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -577,7 +582,7 @@ describe('PATCH /api/v1/reports/:id/status', () => {
       end: async () => {},
     });
 
-    const res404 = await fetch(`${baseUrl}/api/v1/reports/${sampleReportId}/status`, {
+    const res404 = await authorized(`${baseUrl}/api/v1/reports/${sampleReportId}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'verified' }),
@@ -600,7 +605,7 @@ describe('PATCH /api/v1/reports/:id/status', () => {
       end: async () => {},
     });
 
-    const resSoftDeleted = await fetch(`${baseUrl}/api/v1/reports/${sampleReportId}/status`, {
+    const resSoftDeleted = await authorized(`${baseUrl}/api/v1/reports/${sampleReportId}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'verified' }),
@@ -628,7 +633,7 @@ describe('PATCH /api/v1/reports/:id/status', () => {
       end: async () => {},
     });
 
-    const res = await fetch(`${baseUrl}/api/v1/reports/${sampleReportId}/status`, {
+    const res = await authorized(`${baseUrl}/api/v1/reports/${sampleReportId}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'verified' }),
@@ -665,7 +670,7 @@ describe('PATCH /api/v1/reports/:id/status', () => {
       end: async () => {},
     });
 
-    const res = await fetch(`${baseUrl}/api/v1/reports/${sampleReportId}/status`, {
+    const res = await authorized(`${baseUrl}/api/v1/reports/${sampleReportId}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'verified' }),
@@ -684,7 +689,7 @@ describe('PATCH /api/v1/reports/:id/status', () => {
     process.env.NODE_ENV = 'production';
 
     try {
-      const res = await fetch(`${baseUrl}/api/v1/reports/${sampleReportId}/status`, {
+      const res = await authorized(`${baseUrl}/api/v1/reports/${sampleReportId}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'verified' }),

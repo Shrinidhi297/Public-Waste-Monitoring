@@ -152,122 +152,9 @@ describe('Role-Based Notification System & Workflows', () => {
     assert.equal(result.stored.is_read, false, 'Notification must be unread for next login');
   });
 
-  test('Admin and Collector receive notifications when a report is created', async () => {
-    let capturedAdminNotif = null;
-    let capturedCollectorNotif = null;
-
-    const mockAdminRes = {
-      write: (data) => {
-        capturedAdminNotif = data;
-      },
-    };
-    const mockCollectorRes = {
-      write: (data) => {
-        capturedCollectorNotif = data;
-      },
-    };
-
-    registerClient(adminUserId, 'admin', mockAdminRes);
-    registerClient(collectorUserId, 'driver', mockCollectorRes);
-
-    const insertedNotifications = [];
-
-    setPool({
-      end: async () => {},
-      async connect() {
-        return {
-          query: async (text, params) => {
-            if (text.includes('INSERT INTO waste_reports')) {
-              return {
-                rows: [
-                  {
-                    id: sampleReportId,
-                    report_number: 'REP-20261023-TEST0001',
-                    reporter_id: citizenUserId,
-                    ward_id: sampleWardId,
-                    category_id: sampleCategoryId,
-                    latitude: 12.9716,
-                    longitude: 77.5946,
-                    address_description: 'Market Square Receptacle',
-                    description: 'Overflowing dustbin near bus stop',
-                    status: 'submitted',
-                    priority: 'high',
-                    created_at: new Date().toISOString(),
-                    updated_at: new Date().toISOString(),
-                  },
-                ],
-              };
-            }
-            if (text.includes('INSERT INTO report_status_history')) {
-              return { rows: [] };
-            }
-            return { rows: [] };
-          },
-          release: () => {},
-        };
-      },
-      async query(text, params) {
-        if (text.includes('SELECT full_name FROM profiles WHERE id = $1')) {
-          return { rows: [{ full_name: 'John Doe Citizen' }] };
-        }
-        if (text.includes("WHERE role IN ('admin', 'supervisor')")) {
-          return { rows: [{ id: adminUserId, role: 'admin' }] };
-        }
-        if (text.includes("WHERE role = 'driver'")) {
-          return { rows: [{ id: collectorUserId, role: 'driver' }] };
-        }
-        if (text.includes('INSERT INTO notifications')) {
-          insertedNotifications.push(params);
-          return {
-            rows: [
-              {
-                id: '99999999-9999-9999-9999-999999999999',
-                recipient_id: params[0],
-                recipient_role: params[1],
-                report_id: params[2],
-                title: params[3],
-                message: params[4],
-                type: params[5],
-                is_read: false,
-                created_at: new Date().toISOString(),
-              },
-            ],
-          };
-        }
-        return { rows: [] };
-      },
-    });
-
-    const res = await fetch(`${baseUrl}/api/v1/reports`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${citizenUserId}`,
-      },
-      body: JSON.stringify({
-        ward_id: sampleWardId,
-        category_id: sampleCategoryId,
-        latitude: 12.9716,
-        longitude: 77.5946,
-        address_description: 'Market Square Receptacle',
-        description: 'Overflowing dustbin near bus stop',
-        priority: 'high',
-      }),
-    });
-
-    assert.equal(res.status, 201);
-    const body = await res.json();
-    assert.equal(body.status, 'success');
-
-    // Verify Admin real-time notification
-    assert.ok(capturedAdminNotif, 'Admin should receive real-time notification');
-    assert.ok(capturedAdminNotif.includes('NEW_REPORT'));
-    assert.ok(capturedAdminNotif.includes('New dustbin report from John Doe Citizen at Market Square Receptacle'));
-
-    // Verify Collector real-time notification
-    assert.ok(capturedCollectorNotif, 'Collector should receive real-time notification');
-    assert.ok(capturedCollectorNotif.includes('TASK_ASSIGNED'));
-    assert.ok(capturedCollectorNotif.includes('New pickup task at Market Square Receptacle'));
+  test('Only authorized operators can list dispatch options',async()=>{
+    const response=await fetch(baseUrl+'/api/v1/assignments/options',{headers:{Authorization:'Bearer '+citizenUserId,'x-test-role':'citizen'}});
+    assert.equal(response.status,403);
   });
 
   test('Security: Citizen role cannot update report status (403 Forbidden)', async () => {
@@ -296,7 +183,7 @@ describe('Role-Based Notification System & Workflows', () => {
     assert.equal(res.status, 403);
     const body = await res.json();
     assert.equal(body.status, 'error');
-    assert.ok(body.message.includes('Only dustbin collectors'));
+    assert.ok(body.message.includes('admin'));
   });
 
   test('GET /api/v1/notifications/stream rejects unauthenticated connection with 401', async () => {

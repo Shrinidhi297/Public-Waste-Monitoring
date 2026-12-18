@@ -7,8 +7,7 @@ const { Pool } = pg;
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /**
- * Fallback seed data used in development when direct TCP DATABASE_URL is not configured
- * and queries are routed through Supabase / mock store.
+ * Fixtures for the isolated Node test runner only.
  */
 const FALLBACK_DATA = {
   wards: [
@@ -112,6 +111,9 @@ export async function closePool() {
  * Fallback query handler when DATABASE_URL is not configured.
  */
 function handleFallbackQuery(text, params = []) {
+  if (process.env.NODE_ENV === 'production' || !process.env.NODE_TEST_CONTEXT) {
+    throw Object.assign(new Error('Database unavailable. Configure DATABASE_URL.'), {statusCode:503});
+  }
   const normalized = text.trim();
 
   if (/SELECT\s+1/i.test(normalized)) {
@@ -189,10 +191,7 @@ export async function checkConnection(poolInstance) {
       await p.query('SELECT 1');
       return true;
     }
-    if (process.env.SUPABASE_URL) {
-      // Supabase is configured in .env
-      return true;
-    }
+
     return false;
   } catch {
     return false;

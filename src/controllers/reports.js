@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { query, withTransaction } from '../config/database.js';
-import { createNotification, dispatchRoleNotification, isUserOnline } from '../services/notifications.js';
+import { verifyObject } from './uploads.js';
 import { getSupervisorWardIds } from '../services/wardAuthorization.js';
 import { findNearbyActiveReports } from '../services/duplicateDetection.js';
 
@@ -27,25 +27,12 @@ export function generateReportNumber() {
 const ALLOWED_PRIORITIES = new Set(['low', 'medium', 'high', 'urgent']);
 const ALLOWED_STATUSES = new Set(['submitted', 'verified', 'assigned', 'in_progress', 'resolved', 'rejected']);
 
-/**
- * Allowed status transitions for the waste report lifecycle.
- *
- * Permitted transitions:
- *   submitted   -> verified, rejected
- *   verified    -> assigned, rejected
- *   assigned    -> in_progress
- *   in_progress -> resolved
- *
- * Terminal statuses: resolved, rejected (no further transitions permitted).
- *
- * Note: 'assigned -> verified' is part of the assignment-cancellation workflow
- * and is explicitly forbidden as an unrestricted status update on this endpoint.
- */
+// Only triage is allowed here. Dispatch and proof decisions use their transactional endpoints.
 export const ALLOWED_STATUS_TRANSITIONS = {
   submitted: new Set(['verified', 'rejected']),
-  verified: new Set(['assigned', 'rejected']),
-  assigned: new Set(['in_progress']),
-  in_progress: new Set(['resolved']),
+  verified: new Set(['rejected']),
+  assigned: new Set(),
+  in_progress: new Set(),
   resolved: new Set([]),
   rejected: new Set([]),
 };
@@ -75,8 +62,8 @@ export async function createReport(req, res, next) {
                 latitude, longitude, address_description, description, photo_url,
                 status, priority, sla_deadline, is_escalated, created_at, updated_at
          FROM waste_reports
-         WHERE idempotency_key = $1 AND deleted_at IS NULL`,
-        [idempotency_key.trim()]
+         WHERE idempotency_key = $1 AND reporter_id=$2 AND deleted_at IS NULL`,
+        [idempotency_key.trim(),req.user?.id]
       );
       if (existing.rows.length > 0) {
         return res.status(200).json({
@@ -86,21 +73,7 @@ export async function createReport(req, res, next) {
       }
     }
 
-    // 1. Identity determination (Phase 3 safeguards)
-    // When Clerk authentication middleware is mounted, req.user.id will supply the authenticated profile ID.
-    // In production, unauthenticated requests are strictly rejected.
-    // In development/test, fallback to client-supplied reporter_id is permitted for local testing.
-    let reporterId = req.user?.id;
-
-    if (!reporterId) {
-      if (process.env.NODE_ENV === 'production') {
-        const authErr = new Error('Authentication required. Reporter identity must be established via verified authentication.');
-        authErr.statusCode = 401;
-        return next(authErr);
-      }
-      reporterId = req.body?.reporter_id;
-    }
-
+    const reporterId=req.user?.id;
     if (!reporterId || !isValidUUID(reporterId)) {
       const err = new Error('Valid reporter_id is required. Expected a valid UUID.');
       err.statusCode = 400;
@@ -144,7 +117,7 @@ export async function createReport(req, res, next) {
       return next(err);
     }
 
-    // 7. Validate optional category_id
+    // 7. Validate category_id
     if (category_id !== undefined && category_id !== null && !isValidUUID(category_id)) {
       const err = new Error('category_id must be a valid UUID.');
       err.statusCode = 400;
@@ -169,6 +142,10 @@ export async function createReport(req, res, next) {
     // 10. Validate photo_url
     const photoUrl = typeof photo_url === 'string' && photo_url.trim().length > 0 ? photo_url.trim() : null;
 
+    if (!category_id || (idempotency_key && (typeof idempotency_key!=='string'||idempotency_key.length>100))) {
+      return res.status(400).json({status:'error',message:'A valid category and submission key are required.'});
+    }
+    await verifyObject(photoUrl,reporterId);
     const reportNumber = generateReportNumber();
 
     const slaHours = normalizedPriority === 'urgent' ? 12 : (normalizedPriority === 'high' ? 24 : (normalizedPriority === 'medium' ? 48 : 72));
@@ -260,51 +237,18 @@ export async function createReport(req, res, next) {
       return report;
     });
 
-    // Dispatch role-based notifications (Admins and Collectors)
-    try {
-      const reporterProfile = await query('SELECT full_name FROM profiles WHERE id = $1', [reporterId]);
-      const reporterName = reporterProfile.rows[0]?.full_name || 'A user';
-      const location = createdReport.address_description || `Ward ${createdReport.ward_id}`;
-
-      // 1. Notify all ADMINs (admin and supervisor roles)
-      const adminProfiles = await query(
-        "SELECT id, role FROM profiles WHERE role IN ('admin', 'supervisor') AND is_active = TRUE"
-      );
-      for (const admin of adminProfiles.rows) {
-        await dispatchRoleNotification({
-          recipientId: admin.id,
-          recipientRole: admin.role,
-          reportId: createdReport.id,
-          title: 'New Dustbin Report',
-          message: `New dustbin report from ${reporterName} at ${location}`,
-          type: 'NEW_REPORT',
-        });
-      }
-
-      // 2. Notify assigned COLLECTOR or collectors in that ward
-      const collectorProfiles = await query(
-        "SELECT id, role FROM profiles WHERE role = 'driver' AND (ward_id = $1 OR ward_id IS NULL) AND is_active = TRUE",
-        [createdReport.ward_id]
-      );
-      for (const collector of collectorProfiles.rows) {
-        await dispatchRoleNotification({
-          recipientId: collector.id,
-          recipientRole: 'driver',
-          reportId: createdReport.id,
-          title: 'New Pickup Task',
-          message: `New pickup task at ${location}`,
-          type: 'TASK_ASSIGNED',
-        });
-      }
-    } catch (notifErr) {
-      console.warn('Notification dispatch failed for created report:', notifErr.message);
-    }
-
+    res.locals.reportId=createdReport.id;
     res.status(201).json({
       status: 'success',
       data: createdReport,
     });
   } catch (err) {
+    if(err.code==='23514')return res.status(422).json({status:'error',message:'Choose an active category and valid photo.'});
+    if(err.code==='23505' && err.constraint==='report_retry_per_owner') {
+      const replay=await query('SELECT * FROM waste_reports WHERE reporter_id=$1 AND idempotency_key=$2 AND deleted_at IS NULL',[req.user.id,req.body.idempotency_key.trim()]);
+      if(replay.rows.length)return res.json({status:'success',data:replay.rows[0]});
+      return res.status(409).json({message:'This submission was archived.'});
+    }
     // Gracefully handle PostgreSQL foreign key violations (code 23503)
     if (err.code === '23503') {
       let message = 'Referenced entity does not exist.';
@@ -360,6 +304,10 @@ export async function getReports(req, res, next) {
     const conditions = ['r.deleted_at IS NULL'];
     const params = [];
     let paramIdx = 1;
+    if (req.user?.role==='citizen') {
+      conditions.push('r.reporter_id=$'+paramIdx++);
+      params.push(req.user.id);
+    }
 
     if (ward_id) {
       if (!isValidUUID(ward_id)) {
@@ -513,10 +461,10 @@ export async function getReportById(req, res, next) {
       LEFT JOIN wards w ON r.ward_id = w.id
       LEFT JOIN bins b ON r.bin_id = b.id
       LEFT JOIN waste_categories c ON r.category_id = c.id
-      WHERE r.id = $1 AND r.deleted_at IS NULL
+      WHERE r.id = $1 AND r.deleted_at IS NULL AND ($2::uuid IS NULL OR r.reporter_id=$2)
     `;
 
-    const result = await query(sql, [id]);
+    const result = await query(sql, [id,req.user?.role==='citizen'?req.user.id:null]);
 
     if (result.rows.length === 0) {
       const err = new Error('Waste report not found');
@@ -571,13 +519,6 @@ export async function updateReportStatus(req, res, next) {
       return next(err);
     }
 
-    // Role check: Only collectors (drivers) and supervisors/admins can update report status
-    if (req.user && req.user.role === 'citizen') {
-      const err = new Error('Forbidden. Only dustbin collectors and supervisors/admins can update report status.');
-      err.statusCode = 403;
-      return next(err);
-    }
-
     // 3. Validate rejection reason when rejecting
     if (newStatus === 'rejected') {
       if (typeof reason !== 'string' || reason.trim().length === 0) {
@@ -590,18 +531,8 @@ export async function updateReportStatus(req, res, next) {
     const trimmedReason = typeof reason === 'string' && reason.trim().length > 0 ? reason.trim() : null;
 
     // 4. Identity safeguards (Phase 3)
-    // Production strictly requires authenticated identity; dev/test allows fallback actor ID.
-    let actorId = req.user?.id;
-    if (!actorId) {
-      if (process.env.NODE_ENV === 'production') {
-        const authErr = new Error('Authentication required. Status changes require verified staff/supervisor authentication.');
-        authErr.statusCode = 401;
-        return next(authErr);
-      }
-      actorId = req.body?.changed_by;
-    }
-
-    if (actorId && !isValidUUID(actorId)) {
+    const actorId = req.user.id;
+    if ((req.body.changed_by && !isValidUUID(req.body.changed_by)) || (actorId && !isValidUUID(actorId))) {
       const err = new Error('Invalid changed_by format. Expected a valid UUID.');
       err.statusCode = 400;
       return next(err);
@@ -646,35 +577,7 @@ export async function updateReportStatus(req, res, next) {
       }
 
       // Update waste_reports with conditional status match
-      let updateSql;
-      let updateParams;
-
-      if (newStatus === 'resolved') {
-        updateSql = `
-          UPDATE waste_reports
-          SET status = $1, resolved_at = NOW(), updated_at = NOW()
-          WHERE id = $2 AND status = $3 AND deleted_at IS NULL
-          RETURNING
-            id,
-            report_number,
-            reporter_id,
-            ward_id,
-            bin_id,
-            category_id,
-            latitude,
-            longitude,
-            address_description,
-            description,
-            photo_url,
-            status,
-            priority,
-            resolved_at,
-            created_at,
-            updated_at
-        `;
-        updateParams = [newStatus, id, currentStatus];
-      } else {
-        updateSql = `
+      const updateSql = `
           UPDATE waste_reports
           SET status = $1, updated_at = NOW()
           WHERE id = $2 AND status = $3 AND deleted_at IS NULL
@@ -696,8 +599,7 @@ export async function updateReportStatus(req, res, next) {
             created_at,
             updated_at
         `;
-        updateParams = [newStatus, id, currentStatus];
-      }
+      const updateParams = [newStatus, id, currentStatus];
 
       const updateResult = await client.query(updateSql, updateParams);
 
@@ -729,81 +631,10 @@ export async function updateReportStatus(req, res, next) {
         trimmedReason || `Status changed from ${currentStatus} to ${newStatus}`,
       ]);
 
-      if (report.reporter_id && newStatus !== 'resolved') {
-        await createNotification(client, {
-          recipient_id: report.reporter_id,
-          recipient_role: 'citizen',
-          report_id: report.id,
-          title: `Report Status: ${newStatus}`,
-          message: `Waste report ${report.report_number || ''} status has been updated to ${newStatus}.`,
-          type: 'report_update',
-          entity_type: 'waste_report',
-          entity_id: report.id,
-        });
-      }
-
       return report;
     });
 
-    // Notify ONLY the report creator (if known) and active Admins on status updates
-    if (newStatus === 'resolved') {
-      try {
-        const location = updatedReport.address_description || `Ward ${updatedReport.ward_id}`;
-
-        // 1. Notify USER who reported it
-        // Strict Option B rule: deliver real-time if and only if online; store in DB as unread for next login
-        if (updatedReport.reporter_id) {
-          await dispatchRoleNotification({
-            recipientId: updatedReport.reporter_id,
-            recipientRole: 'citizen',
-            reportId: updatedReport.id,
-            title: 'Dustbin Cleaned',
-            message: `Your reported dustbin at ${location} has been cleaned.`,
-            type: 'TASK_COMPLETED',
-            isUserCompletion: true,
-          });
-        }
-
-        // 2. Notify all ADMINs
-        const adminProfiles = await query(
-          "SELECT id, role FROM profiles WHERE (role = 'admin' OR role = 'supervisor') AND is_active = TRUE"
-        );
-        for (const admin of adminProfiles.rows) {
-          await dispatchRoleNotification({
-            recipientId: admin.id,
-            recipientRole: admin.role,
-            reportId: updatedReport.id,
-            title: 'Pickup Task Completed',
-            message: `Dustbin at ${location} has been cleaned.`,
-            type: 'TASK_COMPLETED',
-            isUserCompletion: false,
-          });
-        }
-      } catch (notifErr) {
-        console.warn('Completion notification dispatch failed:', notifErr.message);
-      }
-    } else {
-      try {
-        const location = updatedReport.address_description || `Ward ${updatedReport.ward_id}`;
-        const adminProfiles = await query(
-          "SELECT id, role FROM profiles WHERE (role = 'admin' OR role = 'supervisor') AND is_active = TRUE"
-        );
-        for (const admin of adminProfiles.rows) {
-          await dispatchRoleNotification({
-            recipientId: admin.id,
-            recipientRole: admin.role,
-            reportId: updatedReport.id,
-            title: `Report Status: ${newStatus}`,
-            message: `Report ${updatedReport.report_number || ''} at ${location} updated to ${newStatus}.`,
-            type: 'report_update',
-            isUserCompletion: false,
-          });
-        }
-      } catch (notifErr) {
-        console.warn('Status update notification dispatch failed:', notifErr.message);
-      }
-    }
-
+    res.locals.reportId=updatedReport.id;
     res.status(200).json({
       status: 'success',
       data: updatedReport,
@@ -817,7 +648,7 @@ export function getAdminEmails() {
   if (process.env.ADMIN_EMAILS) {
     return process.env.ADMIN_EMAILS.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
   }
-  return ['sngangur123@gmail.com', 'srujanhariwal464@gmail.com'];
+  return [];
 }
 export const ADMIN_EMAILS = getAdminEmails();
 
@@ -870,11 +701,11 @@ export async function syncProfile(req, res, next) {
     let clerkUserId = null;
     let verifiedEmail = null;
     const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-    if (isValidUUID(token) && process.env.NODE_ENV !== 'production') {
+    if (isValidUUID(token) && process.env.NODE_TEST_CONTEXT && process.env.NODE_ENV !== 'production') {
       clerkUserId = 'clerk_' + token;
     } else {
       const { verifyClerkToken } = await import('../middlewares/auth.js');
-      const verified = await verifyClerkToken(token);
+      const verified = req.clerkClaims || req.user?.tokenClaims || await verifyClerkToken(token);
       clerkUserId = verified?.sub || null;
       if (typeof verified?.email === 'string') {
         verifiedEmail = verified.email.toLowerCase().trim();
@@ -889,9 +720,9 @@ export async function syncProfile(req, res, next) {
       return next(err);
     }
 
-    const email = (req.body?.email || '').trim().toLowerCase();
-    const fullName = (req.body?.fullName || req.body?.full_name || 'Civic User').trim();
-    const phoneNumber = req.body?.phoneNumber || req.body?.phone_number || null;
+
+    const fullName = String(req.body?.fullName || req.body?.full_name || 'Civic User').trim().slice(0,100);
+    const phoneNumber = null;
 
     const existing = await query(
       'SELECT id, clerk_user_id, email, full_name, role, ward_id, is_active, created_at, updated_at FROM profiles WHERE clerk_user_id = $1',
@@ -905,9 +736,7 @@ export async function syncProfile(req, res, next) {
       });
     }
 
-    const adminList = getAdminEmails();
-    const isAdmin = Boolean(verifiedEmail && adminList.includes(verifiedEmail));
-    const assignedRole = isAdmin ? 'admin' : 'citizen';
+    const assignedRole = 'citizen';
 
     const insertSql = `
       INSERT INTO profiles (
@@ -929,7 +758,7 @@ export async function syncProfile(req, res, next) {
 
     const inserted = await query(insertSql, [
       clerkUserId,
-      email || ('user_' + clerkUserId + '@publicwaste.local'),
+      verifiedEmail || ('user_' + clerkUserId + '@publicwaste.local'),
       fullName,
       phoneNumber,
       assignedRole,
@@ -958,8 +787,8 @@ export async function getReportHistory(req, res, next) {
     }
 
     const reportCheck = await query(
-      'SELECT id, report_number, deleted_at FROM waste_reports WHERE id = $1',
-      [id]
+      'SELECT id, report_number, deleted_at FROM waste_reports WHERE id = $1 AND ($2::uuid IS NULL OR reporter_id=$2)',
+      [id,req.user?.role==='citizen'?req.user.id:null]
     );
 
     if (reportCheck.rows.length === 0 || reportCheck.rows[0].deleted_at !== null) {
@@ -1254,7 +1083,7 @@ export async function checkDuplicateReport(req, res, next) {
       data: {
         is_duplicate: duplicates.length > 0,
         count: duplicates.length,
-        nearby_reports: duplicates,
+        nearby_reports: req.user?.role==='admin'?duplicates:[],
       },
     });
   } catch (err) {
@@ -1516,6 +1345,7 @@ export async function reopenReport(req, res, next) {
       return updateResult.rows[0];
     });
 
+    res.locals.reportId=reopened.id;
     res.status(200).json({
       status: 'success',
       data: reopened,
@@ -1524,4 +1354,3 @@ export async function reopenReport(req, res, next) {
     next(err);
   }
 }
-

@@ -1,3 +1,4 @@
+import './storage-fixture.js';
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import app from '../src/app.js';
@@ -749,7 +750,7 @@ describe('GET /api/v1/assignments', () => {
       end: async () => {},
     });
 
-    const res = await fetch(`${baseUrl}/api/v1/assignments?page=1&limit=10`);
+    const res = await fetch(`${baseUrl}/api/v1/assignments?page=1&limit=10`,{headers:authHeaders});
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.status, 'success');
@@ -777,9 +778,7 @@ describe('GET /api/v1/assignments', () => {
       end: async () => {},
     });
 
-    const res = await fetch(
-      `${baseUrl}/api/v1/assignments?status=assigned&driver_id=${sampleDriverId}&vehicle_id=${sampleVehicleId}&scheduled_date=2026-10-21`
-    );
+    const res = await fetch(`${baseUrl}/api/v1/assignments?status=assigned&driver_id=${sampleDriverId}&vehicle_id=${sampleVehicleId}&scheduled_date=2026-10-21`,{headers:authHeaders});
     assert.equal(res.status, 200);
     assert.ok(capturedParams.includes('assigned'));
     assert.ok(capturedParams.includes(sampleDriverId));
@@ -802,7 +801,7 @@ describe('GET /api/v1/assignments', () => {
     ];
 
     for (const queryStr of invalidQueries) {
-      const res = await fetch(`${baseUrl}/api/v1/assignments?${queryStr}`);
+      const res = await fetch(`${baseUrl}/api/v1/assignments?${queryStr}`,{headers:authHeaders});
       assert.equal(res.status, 400);
       const body = await res.json();
       assert.equal(body.status, 'error');
@@ -817,7 +816,7 @@ describe('GET /api/v1/assignments', () => {
       end: async () => {},
     });
 
-    const res = await fetch(`${baseUrl}/api/v1/assignments`);
+    const res = await fetch(`${baseUrl}/api/v1/assignments`,{headers:authHeaders});
     assert.equal(res.status, 500);
     const body = await res.json();
     assert.equal(body.status, 'error');
@@ -860,7 +859,7 @@ describe('GET /api/v1/assignments/:id', () => {
       end: async () => {},
     });
 
-    const res = await fetch(`${baseUrl}/api/v1/assignments/${sampleAssignmentId}`);
+    const res = await fetch(`${baseUrl}/api/v1/assignments/${sampleAssignmentId}`,{headers:authHeaders});
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.status, 'success');
@@ -869,7 +868,7 @@ describe('GET /api/v1/assignments/:id', () => {
   });
 
   test('returns 400 when ID is not a valid UUID format', async () => {
-    const res = await fetch(`${baseUrl}/api/v1/assignments/not-a-uuid`);
+    const res = await fetch(`${baseUrl}/api/v1/assignments/not-a-uuid`,{headers:authHeaders});
     assert.equal(res.status, 400);
     const body = await res.json();
     assert.equal(body.status, 'error');
@@ -882,7 +881,7 @@ describe('GET /api/v1/assignments/:id', () => {
       end: async () => {},
     });
 
-    const res = await fetch(`${baseUrl}/api/v1/assignments/${sampleAssignmentId}`);
+    const res = await fetch(`${baseUrl}/api/v1/assignments/${sampleAssignmentId}`,{headers:authHeaders});
     assert.equal(res.status, 404);
     const body = await res.json();
     assert.equal(body.status, 'error');
@@ -897,7 +896,7 @@ describe('GET /api/v1/assignments/:id', () => {
       end: async () => {},
     });
 
-    const res = await fetch(`${baseUrl}/api/v1/assignments/${sampleAssignmentId}`);
+    const res = await fetch(`${baseUrl}/api/v1/assignments/${sampleAssignmentId}`,{headers:authHeaders});
     assert.equal(res.status, 500);
     const body = await res.json();
     assert.equal(body.status, 'error');
@@ -910,7 +909,7 @@ describe('PATCH /api/v1/assignments/:id/start', () => {
   const driverAuthHeaders = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${sampleDriverId}`,
-    'x-test-role': 'driver',
+    'x-test-role': 'admin',
   };
 
   const otherDriverAuthHeaders = {
@@ -1273,7 +1272,7 @@ describe('PATCH /api/v1/assignments/:id/complete', () => {
   const driverAuthHeaders = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${sampleDriverId}`,
-    'x-test-role': 'driver',
+    'x-test-role': 'admin',
   };
 
   const otherDriverAuthHeaders = {
@@ -1283,7 +1282,7 @@ describe('PATCH /api/v1/assignments/:id/complete', () => {
   };
 
   const validCompletePayload = {
-    after_photo_url: 'https://example.com/photos/after-pickup.jpg',
+    after_photo_url: `evidence/${sampleDriverId}/${sampleAssignmentId}/${sampleReportId}.jpg`,
     before_photo_url: 'https://example.com/photos/before-pickup.jpg',
     weight_collected_kg: 245.5,
     driver_notes: 'Area thoroughly cleared and disinfected',
@@ -1308,7 +1307,7 @@ describe('PATCH /api/v1/assignments/:id/complete', () => {
       assignment_id: sampleAssignmentId,
       weight_collected_kg: '245.50',
       before_photo_url: 'https://example.com/photos/before-pickup.jpg',
-      after_photo_url: 'https://example.com/photos/after-pickup.jpg',
+      after_photo_url: `evidence/${sampleDriverId}/${sampleAssignmentId}/${sampleReportId}.jpg`,
       driver_notes: 'Area thoroughly cleared and disinfected',
       collected_at: '2026-10-20T12:00:00.000Z',
       verified_by: null,

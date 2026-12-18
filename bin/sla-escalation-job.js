@@ -59,26 +59,8 @@ export async function runSlaEscalationJob(options = {}) {
         [report.id]
       );
 
-      // Identify assigned ward personnel
-      const supResult = await queryFn(
-        `SELECT supervisor_id
-         FROM supervisor_ward_assignments
-         WHERE ward_id = $1`,
-        [report.ward_id]
-      );
-
-      const recipientIds = supResult.rows.map((r) => r.supervisor_id);
-
-      // If no assigned ward personnel, fall back to active admins
-      if (recipientIds.length === 0) {
-        const adminResult = await queryFn(
-          `SELECT id FROM profiles WHERE role = 'admin' AND is_active = TRUE`
-        );
-        for (const adm of adminResult.rows) {
-          recipientIds.push(adm.id);
-        }
-      }
-
+      const admins=await queryFn("SELECT id FROM profiles WHERE role = 'admin' AND is_active = TRUE");
+      const recipientIds=admins.rows.map(row=>row.id);
       // Dispatch escalation notifications
       for (const recipientId of recipientIds) {
         try {

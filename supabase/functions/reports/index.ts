@@ -2,10 +2,7 @@ declare const Deno: any;
 import { isValidUUID, handleCorsPreflight, buildCorsHeaders, jsonResponse, errorResponse } from '../_shared/cors.ts';
 import { authenticateRequest, verifyClerkToken } from '../_shared/auth.ts';
 
-export function getAdminEmails(): string[] {
-  return ['sngangur123@gmail.com', 'srujanhariwal464@gmail.com'];
-}
-export const ADMIN_EMAILS = getAdminEmails();
+
 import { getDbClient, withTransaction, type DbClient } from '../_shared/db.ts';
 import { isActorAuthorizedForWard } from '../_shared/wardAuth.ts';
 
@@ -133,9 +130,7 @@ export async function handleRequest(
       }
 
       // Security hardening: Privileged roles cannot be self-assigned via unverified body payload.
-      // Admin role requires explicit verification from cryptographic token claims or webhook.
-      const isAdmin = Boolean(verifiedEmail && ADMIN_EMAILS.includes(verifiedEmail));
-      const role = isAdmin ? 'admin' : 'citizen';
+      const role = 'citizen';
 
       const insertSql = `
         INSERT INTO profiles (
@@ -157,7 +152,7 @@ export async function handleRequest(
 
       const inserted = await db.query(insertSql, [
         clerkUserId,
-        email || ('user_' + clerkUserId + '@publicwaste.local'),
+        verifiedEmail || ('user_' + clerkUserId + '@publicwaste.local'),
         fullName,
         phoneNumber,
         role,

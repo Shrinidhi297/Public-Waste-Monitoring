@@ -1,10 +1,12 @@
+import {invalidateBoards} from './services/notifications.js';
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractAuth } from './middlewares/auth.js';
+import portal from './routes/portal.js';
+import { extractAuth, requireRole } from './middlewares/auth.js';
 import { createRateLimiter } from './middlewares/rateLimiter.js';
 import wardsRouter from './routes/wards.js';
 import categoriesRouter from './routes/categories.js';
@@ -179,10 +181,18 @@ app.use('/api/v1', (req, res, next) => {
 
 // API Routes
 app.use('/api/v1', apiLimiter);
+app.post('/api/v1/reports', reportMutationLimiter);
+app.use('/api/v1',(req,res,next)=>{
+  if(req.method!=='GET' && /^\/(reports|assignments|verification)(\/|$)/.test(req.path) && !['/reports/check-duplicate','/reports/sync-profile'].includes(req.path)){
+    res.once('finish',()=>{if(res.statusCode<300 && res.locals.reportId)void invalidateBoards(res.locals.reportId).catch(()=>console.warn('Live refresh deferred to polling.'));});
+  }
+  next();
+});
+app.use('/api/v1', portal);
 app.use('/api/v1/wards', wardsRouter);
 app.use('/api/v1/categories', categoriesRouter);
 app.use('/api/v1/reports', reportsRouter);
-app.use('/api/v1/assignments', assignmentsRouter);
+app.use('/api/v1/assignments', requireRole('admin'), assignmentsRouter);
 app.use('/api/v1/verification', verificationRouter);
 app.use('/api/v1/webhooks', webhookLimiter, webhooksRouter);
 app.use('/api/v1/admin', adminRouter);
@@ -242,6 +252,9 @@ export function errorHandler(err, req, res, next) {
     return next(err);
   }
 
+  if (['ECONNREFUSED','ENOTFOUND','ETIMEDOUT','57P01','08006'].includes(err.code)) {
+    return res.status(503).json({status:'error',message:'Database unavailable. Retry later.'});
+  }
   const statusCode = typeof err.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 600
     ? err.statusCode
     : (typeof err.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500);
