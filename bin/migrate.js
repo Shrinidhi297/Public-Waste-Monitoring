@@ -25,21 +25,7 @@ import { createPool } from '../src/config/database.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-function findMigrationsDir() {
-  const candidates = [
-    resolve(__dirname, '..', '..', 'database', 'migrations'),
-    resolve(__dirname, '..', 'database', 'migrations'),
-    resolve(process.cwd(), 'database', 'migrations'),
-    resolve(__dirname, '..', 'migrations'),
-    resolve(process.cwd(), 'migrations'),
-  ];
-  for (const dir of candidates) {
-    if (existsSync(dir)) return dir;
-  }
-  return resolve(__dirname, '..', '..', 'database', 'migrations');
-}
-
-export const MIGRATIONS_DIR = findMigrationsDir();
+export const MIGRATIONS_DIR = resolve(__dirname, '..', 'migrations');
 
 /**
  * 64-bit signed integer used as an advisory lock key.
@@ -185,6 +171,10 @@ export async function runMigrations(options = {}) {
     lockAcquired = true;
     console.log('Advisory lock acquired.');
 
+    if (dir === MIGRATIONS_DIR) {
+      const legacy = await client.query("SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='waste_reports' AND (column_name IN ('ui_state','proof_photo_url') OR (column_name='id' AND data_type <> 'uuid'))");
+      if (legacy.rows.length) throw new Error('Legacy portal schema detected. Reconcile in staging before applying root migrations.');
+    }
     // --- Ensure tracking table exists ---
     await ensureTrackingTable(client);
 
@@ -223,7 +213,11 @@ export async function runMigrations(options = {}) {
       await client.query('BEGIN');
       inTransaction = true;
       try {
-        await client.query(migration.sql);
+        // Historical migration 016 ends with Supabase-only grants revoked by 017.
+        // Do not expose those RPCs or require hosted roles on standalone PostgreSQL.
+        const sql = dir === MIGRATIONS_DIR && migration.version === '016'
+          ? migration.sql.replace(/^GRANT EXECUTE .* TO anon, authenticated;\s*$/gm, '') : migration.sql;
+        await client.query(sql);
         await client.query(
           'INSERT INTO schema_migrations (version, name, checksum) VALUES ($1, $2, $3)',
           [migration.version, migration.name, migration.checksum]
