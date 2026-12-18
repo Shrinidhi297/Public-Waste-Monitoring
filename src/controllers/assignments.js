@@ -824,7 +824,7 @@ export async function completeAssignment(req, res, next) {
     }
 
     const trimmedAfterPhoto = after_photo_url.trim();
-    await verifyObject(trimmedAfterPhoto,actor.id,id);
+    const digest=await verifyObject(trimmedAfterPhoto,actor.id,id);
 
 
     let parsedWeight = null;
@@ -905,9 +905,9 @@ export async function completeAssignment(req, res, next) {
           after_photo_url,
           driver_notes,
           collected_at,
-          verification_status,submitted_by
+          verification_status,submitted_by,after_photo_sha256
         )
-        VALUES ($1, $2, (SELECT photo_url FROM waste_reports WHERE id=$3), $4, $5, NOW(), 'pending',$6)
+        VALUES ($1, $2, (SELECT photo_url FROM waste_reports WHERE id=$3), $4, $5, NOW(), 'pending',$6,$7)
         RETURNING
           id,
           assignment_id,
@@ -927,7 +927,7 @@ export async function completeAssignment(req, res, next) {
         parsedWeight,
         assignment.report_id,
         trimmedAfterPhoto,
-        trimmedDriverNotes,actor.id,
+        trimmedDriverNotes,actor.id,digest,
       ]);
       const record = recordResult.rows[0];
 

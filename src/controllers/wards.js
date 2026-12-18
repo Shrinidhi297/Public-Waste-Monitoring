@@ -9,7 +9,7 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 export async function getWards(req, res, next) {
   try {
     const result = await query(
-      `SELECT id, ward_number, name, zone_name, description, supervisor_id, boundary_geojson, created_at, updated_at
+      `SELECT id, ward_number, name, zone_name, description, boundary_geojson
        FROM wards
        ORDER BY ward_number ASC`
     );
@@ -37,7 +37,7 @@ export async function getWardById(req, res, next) {
     }
 
     const result = await query(
-      `SELECT id, ward_number, name, zone_name, description, supervisor_id, boundary_geojson, created_at, updated_at
+      `SELECT id, ward_number, name, zone_name, description, boundary_geojson
        FROM wards
        WHERE id = $1`,
       [id]

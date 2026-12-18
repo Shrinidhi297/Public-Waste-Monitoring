@@ -1,7 +1,7 @@
 import './storage-fixture.js';
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import app from '../src/app.js';
+import app from './fixture-app.js';
 import { setPool, closePool } from '../src/config/database.js';
 import { runSlaEscalationJob } from '../bin/sla-escalation-job.js';
 
@@ -187,7 +187,7 @@ describe('Vehicle Capacity and Geofencing API', () => {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${sampleDriverId}`,
-        'x-test-role': 'driver',
+        'x-test-role': 'admin',
       },
       body: JSON.stringify({
         latitude: 13.02,

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import app from '../src/app.js';
+import app from './fixture-app.js';
 import { setPool, closePool } from '../src/config/database.js';
 
 let server;
@@ -158,7 +158,7 @@ describe('GET /api/v1/admin/supervisors/:supervisorId/wards', () => {
       assert.equal(res.status, 403);
       const body = await res.json();
       assert.equal(body.status, 'error');
-      assert.match(body.message, /Forbidden.*administrators/i);
+      assert.match(body.message, /Forbidden.*admin/i);
     }
   });
 
@@ -494,7 +494,7 @@ describe('POST /api/v1/admin/supervisors/:supervisorId/wards', () => {
     setPool({ connect: async () => mockClient, end: async () => {} });
 
     // Client maliciously attempts to supply a spoofed assigned_by or admin_id
-    await fetch(`${baseUrl}/api/v1/admin/supervisors/${sampleSupervisorId}/wards`, {
+    const denied=await fetch(`${baseUrl}/api/v1/admin/supervisors/${sampleSupervisorId}/wards`, {
       method: 'POST',
       headers: adminAuthHeaders,
       body: JSON.stringify({
@@ -505,7 +505,8 @@ describe('POST /api/v1/admin/supervisors/:supervisorId/wards', () => {
       }),
     });
 
-    assert.equal(capturedAdminId, sampleAdminId, 'Must use authenticated admin ID, ignoring body overrides');
+    assert.equal(denied.status,400);
+    assert.ok(!capturedAdminId,'Spoofed actor must be rejected before any write');
   });
 
   test('rolls back transaction on database failure and masks internal details', async () => {

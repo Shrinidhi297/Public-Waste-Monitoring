@@ -1,6 +1,6 @@
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import app from '../src/app.js';
+import app from './fixture-app.js';
 import { setPool, closePool } from '../src/config/database.js';
 
 let server;
@@ -49,7 +49,7 @@ describe('Vehicle Live GPS Telemetry API', () => {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${sampleDriverId}`,
-        'x-test-role': 'driver',
+        'x-test-role': 'admin',
       },
       body: JSON.stringify({ latitude: 95.0, longitude: 77.5946 }),
     });
@@ -99,7 +99,7 @@ describe('Vehicle Live GPS Telemetry API', () => {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${sampleDriverId}`,
-        'x-test-role': 'driver',
+        'x-test-role': 'admin',
       },
       body: JSON.stringify({
         latitude: 12.9716,
@@ -140,7 +140,7 @@ describe('Vehicle Live GPS Telemetry API', () => {
     const res = await fetch(`${baseUrl}/api/v1/vehicles/locations`, {
       headers: {
         Authorization: `Bearer ${sampleDriverId}`,
-        'x-test-role': 'driver',
+        'x-test-role': 'admin',
       },
     });
 
@@ -161,9 +161,7 @@ describe('Route Optimization API', () => {
 
     const res = await fetch(`${baseUrl}/api/v1/routes/optimize`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: {Authorization:'Bearer '+sampleDriverId, 'Content-Type':'application/json'},
       body: JSON.stringify({
         start_location: { latitude: 12.9700, longitude: 77.5900 },
         waypoints,
@@ -184,9 +182,7 @@ describe('AI Waste Classification API', () => {
   test('POST /api/v1/ai/classify-waste predicts dominant category from photo URL', async () => {
     const res = await fetch(`${baseUrl}/api/v1/ai/classify-waste`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: {Authorization:'Bearer '+sampleDriverId, 'Content-Type':'application/json'},
       body: JSON.stringify({
         photo_url: 'https://images.example.com/waste_organic_vegetables.jpg',
       }),
@@ -203,9 +199,7 @@ describe('AI Waste Classification API', () => {
   test('POST /api/v1/ai/classify-waste detects overflow keywords and returns urgent priority', async () => {
     const res = await fetch(`${baseUrl}/api/v1/ai/classify-waste`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: {Authorization:'Bearer '+sampleDriverId, 'Content-Type':'application/json'},
       body: JSON.stringify({
         photo_url: 'https://images.example.com/overflowing_bin_dump.jpg',
       }),
@@ -220,9 +214,7 @@ describe('AI Waste Classification API', () => {
   test('POST /api/v1/ai/classify-waste rejects request when neither photo_url nor base64 is provided', async () => {
     const res = await fetch(`${baseUrl}/api/v1/ai/classify-waste`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: {Authorization:'Bearer '+sampleDriverId, 'Content-Type':'application/json'},
       body: JSON.stringify({}),
     });
 

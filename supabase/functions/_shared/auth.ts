@@ -104,68 +104,22 @@ export async function authenticateRequest(
     };
   }
 
-  let authenticatedActor: { id?: string; clerkUserId?: string };
-  const nodeEnv = getEnv('NODE_ENV', envOverrides);
-
-  if (isValidUUID(token)) {
-    // Isolated dev/test mock: strictly rejected in production
-    if (nodeEnv === 'production') {
-      return {
-        profile: null,
-        error: errorResponse('Authentication required. Mock authentication is strictly disabled in production.', 401),
-      };
-    }
-    authenticatedActor = { id: token };
-  } else {
-    let verifiedPayload: any;
-    try {
-      verifiedPayload = await verifyClerkToken(token, envOverrides);
-    } catch (verifyErr: any) {
-      return {
-        profile: null,
-        error: errorResponse(`Authentication required. ${verifyErr?.message || 'Invalid token.'}`, 401),
-      };
-    }
-
-    if (
-      !verifiedPayload ||
-      typeof verifiedPayload.sub !== 'string' ||
-      verifiedPayload.sub.trim().length === 0
-    ) {
-      return {
-        profile: null,
-        error: errorResponse('Authentication required. Token missing subject claim (sub).', 401),
-      };
-    }
-
-    authenticatedActor = { clerkUserId: verifiedPayload.sub.trim() };
-  }
-
-  // Authoritative database profile mapping
-  const db = dbOverride || (await getDbClient(envOverrides));
-
-  let profileResult: { rows: any[] };
-  if (authenticatedActor.clerkUserId) {
-    profileResult = await db.query(
-      'SELECT id, clerk_user_id, email, full_name, role, ward_id, is_active FROM profiles WHERE clerk_user_id = $1',
-      [authenticatedActor.clerkUserId]
-    );
-  } else {
-    profileResult = await db.query(
-      'SELECT id, clerk_user_id, email, full_name, role, ward_id, is_active FROM profiles WHERE id = $1',
-      [authenticatedActor.id]
-    );
-  }
-
+  let subject:string;
+  try {
+    if(isValidUUID(token)) throw Error();
+    const claims=await verifyClerkToken(token,envOverrides);
+    const options=getClerkVerifyOptions(envOverrides);
+    if(!claims?.sub||typeof claims.sub!=='string'||!claims.sub.trim()||claims.sts==='pending'||
+       (options.issuer && claims.iss!==options.issuer)||
+       (options.authorizedParties?.length&&!options.authorizedParties.includes(claims.azp)))throw Error();
+    subject=claims.sub.trim();
+  }catch{return {profile:null,error:errorResponse('Invalid session token.',401)};}
+  const db=dbOverride||await getDbClient(envOverrides);
+  const profileResult=await db.query('SELECT id, clerk_user_id, email, full_name, role, ward_id, is_active FROM profiles WHERE clerk_user_id = $1',[subject]);
   if (profileResult.rows.length === 0) {
     return {
       profile: null,
-      error: errorResponse(
-        authenticatedActor.clerkUserId
-          ? 'Authentication required. User profile not found for authenticated Clerk identity.'
-          : 'Forbidden. User profile is inactive or not found.',
-        authenticatedActor.clerkUserId ? 401 : 403
-      ),
+      error:errorResponse('Authentication required. User profile not found for authenticated Clerk identity.',401),
     };
   }
 

@@ -18,7 +18,7 @@ const testEnv = {
 
 describe('Supabase Edge Function: reports', () => {
   beforeEach(() => {
-    resetTokenVerifier();
+    setTokenVerifier(async token=>({sub:token.replace(/^fixture:/,"")}));
     resetDbClient();
   });
 
@@ -30,7 +30,7 @@ describe('Supabase Edge Function: reports', () => {
   test('POST /reports creates report successfully with valid payload', async () => {
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles WHERE id = $1')) {
+        if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
           return { rows: [{ id: sampleCitizenId, role: 'citizen', is_active: true }] };
         }
         if (sql.includes('INSERT INTO waste_reports')) {
@@ -57,7 +57,7 @@ describe('Supabase Edge Function: reports', () => {
     const req = new Request('https://edge.example.com/reports', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${sampleCitizenId}`,
+        Authorization: `Bearer fixture:${sampleCitizenId}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -81,7 +81,7 @@ describe('Supabase Edge Function: reports', () => {
   test('POST /reports returns 400 when missing required coordinates', async () => {
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles WHERE id = $1')) {
+        if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
           return { rows: [{ id: sampleCitizenId, role: 'citizen', is_active: true }] };
         }
         return { rows: [] };
@@ -91,7 +91,7 @@ describe('Supabase Edge Function: reports', () => {
     const req = new Request('https://edge.example.com/reports', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${sampleCitizenId}`,
+        Authorization: `Bearer fixture:${sampleCitizenId}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -158,7 +158,7 @@ describe('Supabase Edge Function: reports', () => {
   test('PATCH /reports/:id/status allows supervisor to verify a submitted report', async () => {
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles WHERE id = $1')) {
+        if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
           return { rows: [{ id: sampleSupervisorId, role: 'supervisor', is_active: true }] };
         }
         if (sql.includes('FROM supervisor_ward_assignments')) {
@@ -191,7 +191,7 @@ describe('Supabase Edge Function: reports', () => {
     const req = new Request(`https://edge.example.com/reports/${sampleReportId}/status`, {
       method: 'PATCH',
       headers: {
-        Authorization: `Bearer ${sampleSupervisorId}`,
+        Authorization: `Bearer fixture:${sampleSupervisorId}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ status: 'verified', notes: 'Verified on-site' }),
@@ -207,7 +207,7 @@ describe('Supabase Edge Function: reports', () => {
   test('PATCH /reports/:id/status rejects invalid state transition with 422', async () => {
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles WHERE id = $1')) {
+        if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
           return { rows: [{ id: sampleSupervisorId, role: 'supervisor', is_active: true }] };
         }
         if (sql.includes('FROM supervisor_ward_assignments')) {
@@ -230,7 +230,7 @@ describe('Supabase Edge Function: reports', () => {
     const req = new Request(`https://edge.example.com/reports/${sampleReportId}/status`, {
       method: 'PATCH',
       headers: {
-        Authorization: `Bearer ${sampleSupervisorId}`,
+        Authorization: `Bearer fixture:${sampleSupervisorId}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ status: 'resolved' }),

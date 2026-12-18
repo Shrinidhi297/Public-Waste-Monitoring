@@ -474,6 +474,17 @@ export async function listUsers(req, res, next) {
  * PATCH /api/v1/admin/users/:id/role
  * Admin updates a user's role.
  */
+// Serialize access changes and re-check the acting admin after waiting.
+// A distinct active administrator must survive every demotion or suspension.
+async function changeAccess(req,sql,values){
+ return withTransaction(async client=>{
+   await client.query("SELECT pg_advisory_xact_lock(384019),set_config('pwm.actor',$1,true)",[req.user.id]);
+   const actor=await verifyAdminActor(client,req);
+   if(actor.id.toLowerCase()===values[1].toLowerCase()&&values[0]!=='admin'&&values[0]!==true)
+     throw Object.assign(Error('Cannot remove your own access.'),{statusCode:400});
+   return client.query(sql,values);
+ });
+}
 export async function updateUserRole(req, res, next) {
   try {
     const admin = await verifyAdminActor({ query }, req);
@@ -486,7 +497,7 @@ export async function updateUserRole(req, res, next) {
 
     const { role } = req.body || {};
     const validRoles = ['citizen', 'admin'];
-    if (!role || !validRoles.includes(role.toLowerCase().trim())) {
+    if (typeof role!=="string" || !validRoles.includes(role.toLowerCase().trim())) {
       const err = new Error(`Invalid role. Permitted roles: ${validRoles.join(', ')}.`);
       err.statusCode = 400;
       return next(err);
@@ -494,7 +505,7 @@ export async function updateUserRole(req, res, next) {
 
     const cleanRole = role.toLowerCase().trim();
 
-    if (admin.id === id && cleanRole !== 'admin') {
+    if (admin.id.toLowerCase() === id.toLowerCase() && cleanRole !== 'admin') {
       const err = new Error('Administrators cannot demote their own account.');
       err.statusCode = 400;
       return next(err);
@@ -507,7 +518,7 @@ export async function updateUserRole(req, res, next) {
       RETURNING id, clerk_user_id, email, full_name, role, ward_id, is_active, updated_at
     `;
 
-    const result = await query(updateSql, [cleanRole, id]);
+    const result = await changeAccess(req,updateSql, [cleanRole, id]);
     if (result.rows.length === 0) {
       const err = new Error('User profile not found.');
       err.statusCode = 404;
@@ -544,7 +555,7 @@ export async function updateUserStatus(req, res, next) {
       return next(err);
     }
 
-    if (admin.id === id && is_active === false) {
+    if (admin.id.toLowerCase() === id.toLowerCase() && is_active === false) {
       const err = new Error('Administrators cannot deactivate their own account.');
       err.statusCode = 400;
       return next(err);
@@ -557,7 +568,7 @@ export async function updateUserStatus(req, res, next) {
       RETURNING id, clerk_user_id, email, full_name, role, ward_id, is_active, updated_at
     `;
 
-    const result = await query(updateSql, [is_active, id]);
+    const result = await changeAccess(req,updateSql, [is_active, id]);
     if (result.rows.length === 0) {
       const err = new Error('User profile not found.');
       err.statusCode = 404;

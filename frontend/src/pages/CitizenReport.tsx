@@ -1,3 +1,4 @@
+import { readDraft, storeDraft, discardDraft } from '../lib/drafts';
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useReports } from '../hooks/useReports';
@@ -62,14 +63,7 @@ export function CitizenReport() {
   const { userId } = useAuthRole();
 
   const reports = authorizedReports.filter((r) => r.reporter_id === userId);
-  const draftKey = 'pwm_draft_' + userId;
-  const [draft] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem(draftKey) || '{}') || {};
-    } catch {
-      return {};
-    }
-  });
+  const [draft] = useState(() => readDraft(userId));
   const [wards, setWards] = useState<Awaited<ReturnType<typeof api.getWards>>>([]);
   const [categories, setCategories] = useState<Awaited<ReturnType<typeof api.getCategories>>>([]);
   const [ward, setWard] = useState<string>(draft.ward || '');
@@ -113,20 +107,17 @@ export function CitizenReport() {
   }, [photo]);
   function saveDraft() {
     try {
-      localStorage.setItem(
-        draftKey,
-        JSON.stringify({
-          ward,
-          category,
-          description,
-          pinned,
-          latitude,
-          longitude,
-          address,
-          issue: selectedIssue,
-          key: requestKey,
-        }),
-      );
+      storeDraft(userId, {
+        ward,
+        category,
+        description,
+        pinned,
+        latitude,
+        longitude,
+        address,
+        issue: selectedIssue,
+        key: requestKey,
+      });
       setSaved(true);
     } catch {
       alert('Unable to save a draft on this device.');
@@ -231,9 +222,7 @@ export function CitizenReport() {
         priority: issueConfig.priority,
       });
 
-      try {
-        localStorage.removeItem(draftKey);
-      } catch {}
+      discardDraft(userId);
       setSaved(false);
       setPhoto(undefined);
       setRequestKey(crypto.randomUUID());
@@ -333,7 +322,18 @@ export function CitizenReport() {
           >
             {saved && (
               <p role="status">
-                Draft saved on this device. Submission unconfirmed. Reattach the photo after reloading.
+                Draft saved in this tab for up to 24 hours. Submission unconfirmed. Reattach the photo after
+                reloading.
+                <button
+                  type="button"
+                  className="ml-2 underline"
+                  onClick={() => {
+                    discardDraft(userId);
+                    setSaved(false);
+                  }}
+                >
+                  Delete saved draft
+                </button>
               </p>
             )}
             <div className="grid grid-cols-2 gap-3">

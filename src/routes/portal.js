@@ -32,6 +32,15 @@ router.get('/reports/board', requireAuth, async (req, res) => {
     ORDER BY r.created_at DESC,r.id`,
     [req.user.role === 'admin', req.user.id],
   );
+  if(req.user.role!=='admin')for(const row of rows){
+    delete row.driver_id;
+    delete row.driver_name;
+    delete row.assignment_id;
+    delete row.record_id;
+    delete row.proof_notes;
+    if(row.verification_status!=='rejected')delete row.verification_notes;
+    row.audit_trail=row.audit_trail.map(({timestamp,actor_role})=>({timestamp,actor_role}));
+  }
   try {
     await signPhotos(rows);
   } catch (error) {

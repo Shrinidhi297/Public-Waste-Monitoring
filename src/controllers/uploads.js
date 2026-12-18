@@ -1,3 +1,5 @@
+import sharp from 'sharp';
+import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import { query } from '../config/database.js';
 
@@ -85,8 +87,10 @@ export async function verifyObject(path, actor, assignment) {
   }
   let total = 0,
     head = Buffer.alloc(0);
+  const chunks = [];
   for await (const chunk of response.body) {
     total += chunk.length;
+    chunks.push(chunk);
     if (total > MAX) fail(413, 'Image exceeds 5 MB.');
     if (head.length < 12) head = Buffer.concat([head, chunk.subarray(0, 12)]);
   }
@@ -103,6 +107,22 @@ export async function verifyObject(path, actor, assignment) {
         : magic.startsWith('52494646') && head.toString('ascii', 8, 12) === 'WEBP')
   )
     fail(422, 'Invalid image format.');
+  const bytes = Buffer.concat(chunks);
+  try {
+    const image = sharp(bytes, { limitInputPixels: 16000000, failOn: 'warning' });
+    const info = await image.metadata();
+    if (
+      info.format !== (ext === 'jpg' ? 'jpeg' : ext) ||
+      (info.pages || 1) !== 1 ||
+      info.width > 8192 ||
+      info.height > 8192
+    )
+      throw Error();
+    await image.raw().toBuffer();
+  } catch {
+    fail(422, 'Invalid or oversized image.');
+  }
+  return createHash('sha256').update(bytes).digest('hex');
 }
 
 export async function signPhotos(rows) {

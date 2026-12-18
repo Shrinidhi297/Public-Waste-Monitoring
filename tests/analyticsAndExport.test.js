@@ -1,6 +1,6 @@
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import app from '../src/app.js';
+import app from './fixture-app.js';
 import { setPool, closePool } from '../src/config/database.js';
 
 let server;
@@ -127,7 +127,7 @@ describe('Dashboard Analytics & Hotspots API', () => {
       },
     });
 
-    const res = await fetch(`${baseUrl}/api/v1/analytics/hotspots?days=30`);
+    const res = await fetch(`${baseUrl}/api/v1/analytics/hotspots?days=30`,{headers:{Authorization:"Bearer "+sampleAdminId}});
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.status, 'success');

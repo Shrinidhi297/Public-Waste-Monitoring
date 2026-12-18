@@ -1,3 +1,4 @@
+import {access,requestContext,limitOperations,validateInput} from './security/policy.js';
 import {invalidateBoards} from './services/notifications.js';
 import express from 'express';
 import helmet from 'helmet';
@@ -28,11 +29,17 @@ const frontendDistDir = path.resolve(__dirname, '../frontend/dist');
 const frontendIndexPath = path.join(frontendDistDir, 'index.html');
 
 const app = express();
+app.use('/api/v1',requestContext);
 
 // Secure HTTP headers (allow external Clerk, Supabase, Google Fonts, and map tiles for the served SPA)
 app.use(
   helmet({
-    contentSecurityPolicy: false,
+    contentSecurityPolicy: { reportOnly:process.env.CSP_ENFORCE!=='true',directives:{
+  defaultSrc:["'self'"],scriptSrc:["'self'","https://*.clerk.accounts.dev","https://*.clerk.com","https://challenges.cloudflare.com"],
+  connectSrc:["'self'","https://*.clerk.accounts.dev","https://*.clerk.com","https://*.supabase.co","https://nominatim.openstreetmap.org"],
+  imgSrc:["'self'","data:","blob:","https:"],workerSrc:["'self'","blob:"],frameSrc:["'self'","https://challenges.cloudflare.com","https://*.clerk.accounts.dev"],
+  objectSrc:["'none'"],frameAncestors:["'none'"],baseUri:["'self'"]
+}},
     crossOriginEmbedderPolicy: false,
   })
 );
@@ -81,7 +88,7 @@ app.use(
     allowedHeaders: [
       'Content-Type',
       'Authorization',
-      'x-test-role',
+
       'svix-id',
       'svix-timestamp',
       'svix-signature',
@@ -91,13 +98,13 @@ app.use(
   })
 );
 
-// JSON body parser with reasonable size limit
+app.use('/api/v1',createRateLimiter({windowMs:60000,max:300,keyPrefix:'api'}));
 // JSON body parser with reasonable size limit, preserving raw body for webhook verification
 app.use(
   express.json({
     limit: '1mb',
     verify: (req, res, buf) => {
-      req.rawBody = buf.toString('utf8');
+      if(req.path==='/api/v1/webhooks/clerk')req.rawBody = buf.toString('utf8');
     },
   })
 );
@@ -143,14 +150,6 @@ app.get('/ready', async (req, res, next) => {
   }
 });
 
-// API-wide rate limiting (300 req/min per IP)
-const apiLimiter = createRateLimiter({
-  windowMs: 60000,
-  max: 300,
-  keyPrefix: 'api',
-  message: 'Too many requests to API. Please slow down.',
-});
-
 // Stricter rate limiter for report creation and public mutations (30 req/min)
 const reportMutationLimiter = createRateLimiter({
   windowMs: 60000,
@@ -180,7 +179,7 @@ app.use('/api/v1', (req, res, next) => {
 });
 
 // API Routes
-app.use('/api/v1', apiLimiter);
+app.use('/api/v1', access, limitOperations, validateInput);
 app.post('/api/v1/reports', reportMutationLimiter);
 app.use('/api/v1',(req,res,next)=>{
   if(req.method!=='GET' && /^\/(reports|assignments|verification)(\/|$)/.test(req.path) && !['/reports/check-duplicate','/reports/sync-profile'].includes(req.path)){
@@ -188,6 +187,7 @@ app.use('/api/v1',(req,res,next)=>{
   }
   next();
 });
+app.get('/api/v1/session',(req,res)=>res.json({data:{id:req.user.id,role:req.user.role}}));
 app.use('/api/v1', portal);
 app.use('/api/v1/wards', wardsRouter);
 app.use('/api/v1/categories', categoriesRouter);
@@ -238,6 +238,9 @@ app.use((req, res) => {
 export function sanitizeLogMessage(message) {
   if (typeof message !== 'string') return 'Internal Server Error';
   return message
+    .replace(/Bearer\s+[^\s]+/gi,'Bearer [REDACTED]')
+    .replace(/([?&](?:token|signature|apikey)=)[^&\s]+/gi,'$1[REDACTED]')
+    .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g,'[REDACTED]')
     .replace(/postgres(?:ql)?:\/\/[^\s@]+:[^\s@]+@/gi, 'postgres://[REDACTED]:[REDACTED]@')
     .replace(/(whsec_|sk_live_|sk_test_|pk_live_|pk_test_)[a-zA-Z0-9_-]+/g, '$1[REDACTED]');
 }
@@ -260,11 +263,11 @@ export function errorHandler(err, req, res, next) {
     : (typeof err.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500);
 
   // Safe logging: log sanitized error message only; never dump connection strings, credentials, or stack traces
-  console.error('Unhandled request error:', sanitizeLogMessage(err.message || 'Internal Server Error'));
+  console.error('Request failed',res.locals?.requestId||'untracked',statusCode);
 
   res.status(statusCode).json({
     status: 'error',
-    message: statusCode === 500 ? 'Internal Server Error' : (err.message || 'An error occurred'),
+    message: statusCode >= 500 ? 'Internal Server Error' : err.type==='entity.parse.failed'?'Invalid JSON.': sanitizeLogMessage(err.message || 'An error occurred'),
     timestamp: new Date().toISOString(),
   });
 }

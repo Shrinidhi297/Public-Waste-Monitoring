@@ -1,7 +1,8 @@
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import app from '../src/app.js';
-import { setPool, closePool } from '../src/config/database.js';
+import app from './fixture-app.js';
+import {setPool} from './transaction-fixture.js';
+import { closePool } from '../src/config/database.js';
 
 let server;
 let baseUrl;

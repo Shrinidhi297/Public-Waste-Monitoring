@@ -17,7 +17,7 @@ const testEnv = {
 
 describe('Supabase Edge Function: driver-dashboard', () => {
   beforeEach(() => {
-    resetTokenVerifier();
+    setTokenVerifier(async token=>({sub:token.replace(/^fixture:/,"")}));
     resetDbClient();
   });
 
@@ -54,7 +54,7 @@ describe('Supabase Edge Function: driver-dashboard', () => {
   test('returns 403 Forbidden when supervisor or admin attempts access', async () => {
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles WHERE id = $1')) {
+        if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
           return { rows: [{ id: params[0], role: 'supervisor', is_active: true }] };
         }
         return { rows: [] };
@@ -63,7 +63,7 @@ describe('Supabase Edge Function: driver-dashboard', () => {
 
     const req = new Request('https://edge.example.com/driver-dashboard', {
       method: 'GET',
-      headers: { Authorization: `Bearer ${sampleSupervisorProfileId}` },
+      headers: { Authorization: `Bearer fixture:${sampleSupervisorProfileId}` },
     });
 
     const res = await handleRequest(req, testEnv);
@@ -83,7 +83,7 @@ describe('Supabase Edge Function: driver-dashboard', () => {
     for (const url of invalidUrls) {
       const req = new Request(url, {
         method: 'GET',
-        headers: { Authorization: `Bearer ${sampleDriverProfileId}` },
+        headers: { Authorization: `Bearer fixture:${sampleDriverProfileId}` },
       });
 
       const res = await handleRequest(req, testEnv);
@@ -103,7 +103,7 @@ describe('Supabase Edge Function: driver-dashboard', () => {
     for (const url of invalidUrls) {
       const req = new Request(url, {
         method: 'GET',
-        headers: { Authorization: `Bearer ${sampleDriverProfileId}` },
+        headers: { Authorization: `Bearer fixture:${sampleDriverProfileId}` },
       });
 
       const res = await handleRequest(req, testEnv);
@@ -118,7 +118,7 @@ describe('Supabase Edge Function: driver-dashboard', () => {
 
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles WHERE id = $1')) {
+        if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
           return {
             rows: [{
               id: sampleDriverProfileId,
@@ -172,7 +172,7 @@ describe('Supabase Edge Function: driver-dashboard', () => {
     const req = new Request('https://edge.example.com/driver-dashboard?page=1&limit=20', {
       method: 'GET',
       headers: {
-        Authorization: `Bearer ${sampleDriverProfileId}`,
+        Authorization: `Bearer fixture:${sampleDriverProfileId}`,
         Origin: 'https://waste-monitoring.vercel.app',
       },
     });

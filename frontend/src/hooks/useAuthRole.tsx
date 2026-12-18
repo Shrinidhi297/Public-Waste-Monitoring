@@ -13,6 +13,7 @@ type Identity = {
   logout: () => Promise<void>;
 };
 const Context = createContext<Identity | null>(null);
+import { clearDrafts } from '../lib/drafts';
 export function AuthRoleProvider({ children }: { children: React.ReactNode }) {
   const { user, isLoaded } = useUser();
   const { getToken, sessionId } = useAuth();
@@ -31,21 +32,51 @@ export function AuthRoleProvider({ children }: { children: React.ReactNode }) {
     setWarning('');
     const update = (event: Event) => setWarning((event as CustomEvent).detail);
     window.addEventListener('portal-status', update);
+    let expected: typeof profile;
+    function revoke() {
+      if (!active) return;
+      expected = undefined;
+      api.disconnect();
+      clearDrafts();
+      setSession(undefined);
+      setFailure('Your access has changed. Sign in again.');
+    }
+    async function check() {
+      if (!expected || !active) return;
+      clearDrafts(expected.id);
+      try {
+        const live = await api.checkSession();
+        if (active && expected && (expected.id !== live.id || expected.role !== live.role)) revoke();
+      } catch {
+        if (active && expected) setWarning('Unable to refresh session. Retrying…');
+      }
+    }
+    if (isLoaded && !user) clearDrafts();
+    const timer = window.setInterval(check, 60000);
+    window.addEventListener('focus', check);
+    window.addEventListener('portal-revoked', revoke);
     if (user && sessionId)
       api
         .connect(() => currentToken.current(), user.fullName || 'Citizen')
         .then((p) => {
-          if (active) setSession({ id: sessionId, profile: p });
+          if (active) {
+            expected = p;
+            clearDrafts(p.id);
+            setSession({ id: sessionId, profile: p });
+          }
         })
         .catch((e) => {
           if (active) setFailure(e.message);
         });
     return () => {
       active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', check);
+      window.removeEventListener('portal-revoked', revoke);
       api.disconnect();
       window.removeEventListener('portal-status', update);
     };
-  }, [sessionId, user?.id, retry]);
+  }, [sessionId, user?.id, retry, isLoaded]);
   if (failure)
     return (
       <div className="p-8 text-center" role="alert">
@@ -53,7 +84,14 @@ export function AuthRoleProvider({ children }: { children: React.ReactNode }) {
         <button className="m-4 underline" onClick={() => setRetry((n) => n + 1)}>
           Retry
         </button>
-        <button onClick={() => signOut()}>Sign out</button>
+        <button
+          onClick={() => {
+            clearDrafts();
+            void signOut();
+          }}
+        >
+          Sign out
+        </button>
       </div>
     );
   if (!isLoaded || (user && !profile)) return <p className="p-8">Loading your profile…</p>;
@@ -69,6 +107,8 @@ export function AuthRoleProvider({ children }: { children: React.ReactNode }) {
         isLoaded: true,
         isAdmin: profile?.role === 'admin',
         logout: async () => {
+          clearDrafts();
+          api.disconnect();
           await signOut();
         },
       }}

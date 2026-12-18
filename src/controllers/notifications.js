@@ -5,7 +5,6 @@ import {
   isUserOnline,
   getUserConnectionCount,
 } from '../services/notifications.js';
-import { verifyClerkToken } from '../middlewares/auth.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -171,40 +170,15 @@ export async function markAllAsRead(req, res, next) {
  */
 export async function streamNotifications(req, res, next) {
   try {
-    let user = req.user;
-
-    // Support query parameter token for browser EventSource
-    if (!user && req.query.token) {
-      const token = String(req.query.token).trim();
-      if (isUUID(token) && process.env.NODE_TEST_CONTEXT && process.env.NODE_ENV !== 'production') {
-        const profileRes = await query('SELECT id, role, is_active FROM profiles WHERE id = $1', [token]);
-        if (profileRes.rows.length > 0 && profileRes.rows[0].is_active) {
-          user = profileRes.rows[0];
-        }
-      } else {
-        try {
-          const verified = await verifyClerkToken(token);
-          if (verified?.sub) {
-            const profileRes = await query(
-              'SELECT id, role, is_active FROM profiles WHERE clerk_user_id = $1',
-              [verified.sub]
-            );
-            if (profileRes.rows.length > 0 && profileRes.rows[0].is_active) {
-              user = profileRes.rows[0];
-            }
-          }
-        } catch {
-          // invalid token
-        }
-      }
-    }
-
+    const user=req.user;
+    if(req.query.token!==undefined)return res.status(400).json({status:'error',message:'Use the Authorization header.'});
     if (!user || !user.id) {
       const err = new Error('Authentication required for real-time notifications stream.');
       err.statusCode = 401;
       return next(err);
     }
 
+    if(getUserConnectionCount(user.id)>=4)return res.status(429).set('Retry-After','30').json({status:'error',message:'Too many active streams.'});
     // Set headers for SSE stream
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -223,7 +197,12 @@ export async function streamNotifications(req, res, next) {
     res.write(`event: connected\ndata: ${JSON.stringify({ userId, role: userRole, timestamp: new Date().toISOString() })}\n\n`);
 
     // Keepalive heartbeat every 25 seconds
-    const heartbeatTimer = setInterval(() => {
+    const expiry=setTimeout(()=>res.end(),Math.min(300000,Math.max(1,(user.tokenClaims?.exp||Date.now()/1000+300)*1000-Date.now())));
+    const heartbeatTimer = setInterval(async () => {
+      try {
+        const {rows}=await query('SELECT role,is_active FROM profiles WHERE id=$1',[userId]);
+        if(!rows[0]?.is_active||rows[0].role!==userRole)return res.end();
+      } catch {return res.end();}
       try {
         res.write(':keepalive\n\n');
       } catch {
@@ -232,7 +211,8 @@ export async function streamNotifications(req, res, next) {
     }, 25000);
 
     // Unregister on client disconnect
-    req.on('close', () => {
+    res.once('close', () => {
+      clearTimeout(expiry);
       clearInterval(heartbeatTimer);
       unregisterClient(userId, res);
     });

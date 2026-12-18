@@ -79,7 +79,7 @@ const mockAssignmentDetailRow = {
 
 describe('Supabase Edge Function: driver-assignment-details', () => {
   beforeEach(() => {
-    resetTokenVerifier();
+    setTokenVerifier(async token=>({sub:token.replace(/^fixture:/,"")}));
     resetDbClient();
   });
 
@@ -128,7 +128,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
         method: 'GET',
         headers: {
           Origin: 'https://malicious-site.com',
-          Authorization: `Bearer ${sampleDriverProfileId}`,
+          Authorization: `Bearer fixture:${sampleDriverProfileId}`,
         },
       });
 
@@ -148,7 +148,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
         const req = new Request(`https://edge.example.com/driver-assignment-details/${sampleAssignmentId1}`, {
           method,
           headers: {
-            Authorization: `Bearer ${sampleDriverProfileId}`,
+            Authorization: `Bearer fixture:${sampleDriverProfileId}`,
           },
         });
 
@@ -166,7 +166,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
         const req = new Request(`https://edge.example.com/driver-assignment-details/${id}`, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${sampleDriverProfileId}`,
+            Authorization: `Bearer fixture:${sampleDriverProfileId}`,
           },
         });
 
@@ -223,7 +223,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
       assert.equal(res.status, 401);
       const body = await res.json();
       assert.equal(body.status, 'error');
-      assert.match(body.message, /JWT signature is invalid/i);
+      assert.match(body.message, /Invalid session token/i);
     });
 
     test('returns 401 when Clerk token is missing sub claim', async () => {
@@ -240,7 +240,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
       assert.equal(res.status, 401);
       const body = await res.json();
       assert.equal(body.status, 'error');
-      assert.match(body.message, /missing subject claim/i);
+      assert.match(body.message, /Invalid session token/i);
     });
 
     test('returns 401 when Clerk identity does not map to any database profile', async () => {
@@ -280,7 +280,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
       assert.equal(res.status, 401);
       const body = await res.json();
       assert.equal(body.status, 'error');
-      assert.match(body.message, /Mock authentication is strictly disabled in production/i);
+      assert.match(body.message, /Invalid session token/i);
     });
   });
 
@@ -289,7 +289,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
     test('returns 403 Forbidden when profile is inactive (is_active = false)', async () => {
       setDbClient({
         query: async (sql, params) => {
-          if (sql.includes('FROM profiles WHERE id = $1')) {
+          if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
             return { rows: [{ id: sampleDriverProfileId, role: 'driver', is_active: false }] };
           }
           return { rows: [] };
@@ -298,7 +298,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
 
       const req = new Request(`https://edge.example.com/driver-assignment-details/${sampleAssignmentId1}`, {
         method: 'GET',
-        headers: { Authorization: `Bearer ${sampleDriverProfileId}` },
+        headers: { Authorization: `Bearer fixture:${sampleDriverProfileId}` },
       });
 
       const res = await handleRequest(req, testEnv);
@@ -311,7 +311,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
     test('returns 403 Forbidden when supervisor attempts access', async () => {
       setDbClient({
         query: async (sql, params) => {
-          if (sql.includes('FROM profiles WHERE id = $1')) {
+          if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
             return { rows: [{ id: sampleSupervisorProfileId, role: 'supervisor', is_active: true }] };
           }
           return { rows: [] };
@@ -320,7 +320,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
 
       const req = new Request(`https://edge.example.com/driver-assignment-details/${sampleAssignmentId1}`, {
         method: 'GET',
-        headers: { Authorization: `Bearer ${sampleSupervisorProfileId}` },
+        headers: { Authorization: `Bearer fixture:${sampleSupervisorProfileId}` },
       });
 
       const res = await handleRequest(req, testEnv);
@@ -333,7 +333,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
     test('allows admin access to assignment details', async () => {
       setDbClient({
         query: async (sql, params) => {
-          if (sql.includes('FROM profiles WHERE id = $1')) {
+          if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
             return { rows: [{ id: sampleAdminProfileId, role: 'admin', is_active: true }] };
           }
           if (sql.includes('SELECT') && sql.includes('FROM collection_assignments')) {
@@ -394,7 +394,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
 
       const req = new Request(`https://edge.example.com/driver-assignment-details/${sampleAssignmentId1}`, {
         method: 'GET',
-        headers: { Authorization: `Bearer ${sampleAdminProfileId}` },
+        headers: { Authorization: `Bearer fixture:${sampleAdminProfileId}` },
       });
 
       const res = await handleRequest(req, testEnv);
@@ -406,7 +406,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
     test('returns 403 Forbidden when citizen attempts access', async () => {
       setDbClient({
         query: async (sql, params) => {
-          if (sql.includes('FROM profiles WHERE id = $1')) {
+          if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
             return { rows: [{ id: sampleCitizenProfileId, role: 'citizen', is_active: true }] };
           }
           return { rows: [] };
@@ -415,7 +415,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
 
       const req = new Request(`https://edge.example.com/driver-assignment-details/${sampleAssignmentId1}`, {
         method: 'GET',
-        headers: { Authorization: `Bearer ${sampleCitizenProfileId}` },
+        headers: { Authorization: `Bearer fixture:${sampleCitizenProfileId}` },
       });
 
       const res = await handleRequest(req, testEnv);
@@ -431,7 +431,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
     test('returns 404 Not Found when assignment does not exist in database', async () => {
       setDbClient({
         query: async (sql, params) => {
-          if (sql.includes('FROM profiles WHERE id = $1')) {
+          if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
             return { rows: [{ id: sampleDriverProfileId, role: 'driver', is_active: true }] };
           }
           if (sql.includes('WHERE a.id = $1 AND a.driver_id = $2')) {
@@ -443,7 +443,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
 
       const req = new Request(`https://edge.example.com/driver-assignment-details/${sampleAssignmentId1}`, {
         method: 'GET',
-        headers: { Authorization: `Bearer ${sampleDriverProfileId}` },
+        headers: { Authorization: `Bearer fixture:${sampleDriverProfileId}` },
       });
 
       const res = await handleRequest(req, testEnv);
@@ -460,7 +460,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
       // Driver 2 tries to access Assignment 1 (which belongs to Driver 1)
       setDbClient({
         query: async (sql, params) => {
-          if (sql.includes('FROM profiles WHERE id = $1')) {
+          if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
             return { rows: [{ id: sampleDriver2ProfileId, role: 'driver', is_active: true }] };
           }
           if (sql.includes('WHERE a.id = $1 AND a.driver_id = $2')) {
@@ -475,7 +475,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
 
       const req = new Request(`https://edge.example.com/driver-assignment-details/${sampleAssignmentId1}`, {
         method: 'GET',
-        headers: { Authorization: `Bearer ${sampleDriver2ProfileId}` },
+        headers: { Authorization: `Bearer fixture:${sampleDriver2ProfileId}` },
       });
 
       const res = await handleRequest(req, testEnv);
@@ -498,7 +498,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
 
       setDbClient({
         query: async (sql, params) => {
-          if (sql.includes('FROM profiles WHERE id = $1')) {
+          if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
             return { rows: [{ id: sampleDriverProfileId, role: 'driver', is_active: true }] };
           }
           if (sql.includes('WHERE a.id = $1 AND a.driver_id = $2')) {
@@ -516,7 +516,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
           method: 'GET',
           headers: {
             Origin: 'https://waste-monitoring.vercel.app',
-            Authorization: `Bearer ${sampleDriverProfileId}`,
+            Authorization: `Bearer fixture:${sampleDriverProfileId}`,
           },
         }
       );
@@ -564,7 +564,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
     test('supports assignmentId query parameter as well', async () => {
       setDbClient({
         query: async (sql, params) => {
-          if (sql.includes('FROM profiles WHERE id = $1')) {
+          if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
             return { rows: [{ id: sampleDriverProfileId, role: 'driver', is_active: true }] };
           }
           if (sql.includes('WHERE a.id = $1 AND a.driver_id = $2')) {
@@ -579,7 +579,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
         {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${sampleDriverProfileId}`,
+            Authorization: `Bearer fixture:${sampleDriverProfileId}`,
           },
         }
       );
@@ -652,7 +652,7 @@ describe('Supabase Edge Function: driver-assignment-details', () => {
 
       const req = new Request(`https://edge.example.com/driver-assignment-details/${sampleAssignmentId1}`, {
         method: 'GET',
-        headers: { Authorization: `Bearer ${sampleDriverProfileId}` },
+        headers: { Authorization: `Bearer fixture:${sampleDriverProfileId}` },
       });
 
       const res = await handleRequest(req, testEnv);

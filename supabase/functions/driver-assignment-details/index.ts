@@ -240,5 +240,5 @@ export async function handleRequest(
 
 // Start Deno server automatically if executed in Supabase Edge Runtime
 if (typeof Deno !== 'undefined' && typeof (Deno as any).serve === 'function') {
-  (Deno as any).serve((req: Request) => handleRequest(req));
+  (Deno as any).serve(() => new Response('Retired. Use the Express API.', {status:410}));
 }

@@ -61,7 +61,7 @@ export function createRateLimiter(options = {}) {
 
   return (req, res, next) => {
     // Allow complete bypass if explicitly disabled in environment
-    if (process.env.RATE_LIMIT_DISABLED === 'true') {
+    if (process.env.NODE_TEST_CONTEXT && process.env.NODE_ENV!=='production' && process.env.RATE_LIMIT_DISABLED === 'true') {
       return next();
     }
 
@@ -72,7 +72,7 @@ export function createRateLimiter(options = {}) {
 
     // Determine client identifier (IP or forwarded IP)
     const clientIp = req.ip || req.socket?.remoteAddress || '127.0.0.1';
-    const key = `${keyPrefix}:${clientIp}`;
+    const key = keyPrefix+':'+(options.byUser?(req.user?.id||req.clerkClaims?.sub||clientIp):clientIp);
     const now = Date.now();
 
     let record = ipHits.get(key);

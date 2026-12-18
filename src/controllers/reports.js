@@ -145,7 +145,7 @@ export async function createReport(req, res, next) {
     if (!category_id || (idempotency_key && (typeof idempotency_key!=='string'||idempotency_key.length>100))) {
       return res.status(400).json({status:'error',message:'A valid category and submission key are required.'});
     }
-    await verifyObject(photoUrl,reporterId);
+    const digest=await verifyObject(photoUrl,reporterId);
     const reportNumber = generateReportNumber();
 
     const slaHours = normalizedPriority === 'urgent' ? 12 : (normalizedPriority === 'high' ? 24 : (normalizedPriority === 'medium' ? 48 : 72));
@@ -168,9 +168,9 @@ export async function createReport(req, res, next) {
           status,
           priority,
           sla_deadline,
-          idempotency_key
+          idempotency_key,photo_sha256
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,$15)
         RETURNING
           id,
           report_number,
@@ -208,7 +208,7 @@ export async function createReport(req, res, next) {
         'submitted',
         normalizedPriority,
         slaDeadline,
-        typeof idempotency_key === 'string' && idempotency_key.trim().length > 0 ? idempotency_key.trim() : null,
+        typeof idempotency_key === 'string' && idempotency_key.trim().length > 0 ? idempotency_key.trim() : null,digest,
       ];
 
       const result = await client.query(insertSql, insertParams);
@@ -701,9 +701,7 @@ export async function syncProfile(req, res, next) {
     let clerkUserId = null;
     let verifiedEmail = null;
     const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-    if (isValidUUID(token) && process.env.NODE_TEST_CONTEXT && process.env.NODE_ENV !== 'production') {
-      clerkUserId = 'clerk_' + token;
-    } else {
+    {
       const { verifyClerkToken } = await import('../middlewares/auth.js');
       const verified = req.clerkClaims || req.user?.tokenClaims || await verifyClerkToken(token);
       clerkUserId = verified?.sub || null;
@@ -817,7 +815,7 @@ export async function getReportHistory(req, res, next) {
 
     res.status(200).json({
       status: 'success',
-      data: historyResult.rows,
+      data: req.user.role==='admin'?historyResult.rows:historyResult.rows.map(({previous_status,new_status,created_at})=>({previous_status,new_status,created_at})),
     });
   } catch (err) {
     next(err);
@@ -1221,7 +1219,7 @@ export async function submitReportFeedback(req, res, next) {
       return next(err);
     }
 
-    if (actor.role === 'citizen' && report.reporter_id !== actor.id) {
+    if (report.reporter_id !== actor.id) {
       const err = new Error('Forbidden. You can only submit feedback for your own waste reports.');
       err.statusCode = 403;
       return next(err);
@@ -1294,7 +1292,7 @@ export async function reopenReport(req, res, next) {
 
       const report = selectResult.rows[0];
 
-      if (actor.role === 'citizen' && report.reporter_id !== actor.id) {
+      if (report.reporter_id !== actor.id) {
         const err = new Error('Forbidden. You can only reopen your own waste reports.');
         err.statusCode = 403;
         throw err;

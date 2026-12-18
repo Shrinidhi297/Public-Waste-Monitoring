@@ -84,13 +84,8 @@ export async function handleRequest(
 
       let clerkUserId = null;
       let verifiedEmail = null;
-      if (isValidUUID(token)) {
-        const nodeEnv = envOverrides?.NODE_ENV || (typeof process !== 'undefined' ? process.env.NODE_ENV : undefined);
-        if (nodeEnv === 'production') {
-          return errorResponse('Mock authentication is strictly disabled in production.', 401, corsHeaders);
-        }
-        clerkUserId = 'clerk_' + token;
-      } else {
+      if(isValidUUID(token)||!/^Bearer /i.test(trimmed))return errorResponse('Invalid session token.',401,corsHeaders);
+      {
         try {
           const verified = await verifyClerkToken(token, envOverrides);
           clerkUserId = verified?.sub || null;
@@ -100,7 +95,7 @@ export async function handleRequest(
             verifiedEmail = verified.primary_email_address.toLowerCase().trim();
           }
         } catch (verifyErr: any) {
-          return errorResponse('Invalid token: ' + (verifyErr?.message || 'Verification failed'), 401, corsHeaders);
+          return errorResponse('Invalid session token.', 401, corsHeaders);
         }
       }
 
@@ -527,6 +522,6 @@ export async function handleRequest(
 }
 
 if (typeof Deno !== 'undefined' && typeof (Deno as any).serve === 'function') {
-  (Deno as any).serve((req: Request) => handleRequest(req));
+  (Deno as any).serve(() => new Response('Retired. Use the Express API.', {status:410}));
 }
 

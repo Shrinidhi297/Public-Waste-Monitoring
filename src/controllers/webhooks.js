@@ -1,5 +1,5 @@
 import { Webhook } from 'standardwebhooks';
-import { query } from '../config/database.js';
+import { withTransaction } from '../config/database.js';
 
 let customWebhookVerifier = null;
 
@@ -56,7 +56,7 @@ export function verifyClerkWebhook(rawBody, headers, secret = process.env.CLERK_
   try {
     return wh.verify(rawBody, normalizedHeaders);
   } catch (verifyErr) {
-    const err = new Error(`Invalid webhook signature: ${verifyErr.message || 'Signature verification failed'}`);
+    const err = new Error('Invalid webhook signature.');
     err.statusCode = 400;
     throw err;
   }
@@ -210,7 +210,7 @@ export function extractClerkUserData(data) {
  * Idempotently inserts a new profile with default role 'citizen' and is_active = TRUE.
  * If user already exists, updates contact details without altering role or ward_id.
  */
-async function handleUserCreated(data) {
+async function handleUserCreated(data,query) {
   const { clerkUserId, email, fullName, phoneNumber } = extractClerkUserData(data);
   // Security: New Clerk users ALWAYS receive default role 'citizen'.
   // Even if untrusted metadata contains a role, it is never granted here.
@@ -238,7 +238,7 @@ async function handleUserCreated(data) {
   return result.rows[0];
 }
 
-async function handleUserUpdated(data) {
+async function handleUserUpdated(data,query) {
   const { clerkUserId, email, fullName, phoneNumber } = extractClerkUserData(data);
   const updateSql = `
     UPDATE profiles
@@ -255,7 +255,7 @@ async function handleUserUpdated(data) {
   const result = await query(updateSql, [clerkUserId, email, fullName, phoneNumber]);
 
   if (result.rows.length === 0) {
-    return handleUserCreated(data);
+    return handleUserCreated(data,query);
   }
 
   return result.rows[0];
@@ -266,7 +266,7 @@ async function handleUserUpdated(data) {
  * Performs safe soft deactivation (is_active = FALSE).
  * Respects foreign key constraints (ON DELETE RESTRICT in reports & assignments).
  */
-async function handleUserDeleted(data) {
+async function handleUserDeleted(data,query) {
   const clerkUserId = data?.id;
   if (!clerkUserId || typeof clerkUserId !== 'string' || clerkUserId.trim().length === 0) {
     const err = new Error('Invalid webhook payload: Missing user ID for user.deleted event.');
@@ -302,28 +302,22 @@ export async function handleClerkWebhook(req, res, next) {
       return next(err);
     }
 
-    let processedRecord = null;
-
-    switch (event.type) {
-      case 'user.created':
-        processedRecord = await handleUserCreated(event.data);
-        break;
-
-      case 'user.updated':
-        processedRecord = await handleUserUpdated(event.data);
-        break;
-
-      case 'user.deleted':
-        processedRecord = await handleUserDeleted(event.data);
-        break;
-
-      default:
-        // Acknowledge unhandled event types with 200 OK to prevent Clerk retry storms
-        return res.status(200).json({
-          status: 'success',
-          message: `Ignored unhandled webhook event: ${event.type}`,
-        });
-    }
+    const handler=new Map([['user.created',handleUserCreated],['user.updated',handleUserUpdated],['user.deleted',handleUserDeleted]]).get(event.type);
+    if(!handler)return res.json({status:'success',message:'Ignored unhandled webhook event: '+event.type});
+    const subject=event.data?.id?.trim?.();
+    const timestamp=Number(event.timestamp??event.data?.updated_at??Number(req.headers['svix-timestamp'])*1000);
+    const id=req.headers['svix-id'];
+    if(!subject||!id||!Number.isSafeInteger(timestamp)||timestamp<=0)
+      return res.status(400).json({status:'error',message:'Invalid webhook payload: Missing user ID or delivery metadata.'});
+    if(event.type!=="user.deleted")extractClerkUserData(event.data);
+    const processedRecord=await withTransaction(async client=>{
+      await client.query("SELECT pg_advisory_xact_lock(384019)");
+      const stale=await client.query("SELECT 1 FROM webhook_events WHERE subject=$1 AND (event_type='user.deleted' OR (occurred_at>$2 AND $3<>'user.deleted')) LIMIT 1",[subject,timestamp,event.type]);
+      if(stale.rows.length)return null;
+      const receipt=await client.query("INSERT INTO webhook_events(event_id,subject,event_type,occurred_at) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING event_id",[id,subject,event.type,timestamp]);
+      if(!receipt.rows.length)return null;
+      return handler(event.data,client.query.bind(client));
+    });
 
     res.status(200).json({
       status: 'success',
@@ -334,7 +328,7 @@ export async function handleClerkWebhook(req, res, next) {
     });
   } catch (err) {
     if (err && err.statusCode && err.statusCode < 500) {
-      console.warn(`[webhooks] Webhook validation rejected (${err.statusCode}): ${err.message}`);
+      console.warn('Webhook validation rejected',err.statusCode);
     }
     next(err);
   }

@@ -99,7 +99,7 @@ describe('Clerk Authentication Middleware', () => {
     clerk_user_id: sampleClerkId,
     email: 'supervisor@waste-system.local',
     full_name: 'Priya Sharma',
-    role: 'supervisor',
+    role: 'admin',
     ward_id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
     is_active: true,
   };
@@ -143,7 +143,7 @@ describe('Clerk Authentication Middleware', () => {
     assert.equal(body.status, 'ok');
     assert.equal(body.user.id, sampleDbUserId);
     assert.equal(body.user.clerk_user_id, sampleClerkId);
-    assert.equal(body.user.role, 'supervisor');
+    assert.equal(body.user.role, 'admin');
     assert.equal(body.user.email, 'supervisor@waste-system.local');
     assert.equal(body.user.is_active, true);
   });
@@ -183,7 +183,7 @@ describe('Clerk Authentication Middleware', () => {
     assert.equal(res.status, 401);
     const body = await res.json();
     assert.equal(body.status, 'error');
-    assert.match(body.message, /Invalid JWT form/i);
+    assert.match(body.message, /Invalid session token/i);
   });
 
   test('rejects request with 401 when token has an invalid signature', async () => {
@@ -204,7 +204,7 @@ describe('Clerk Authentication Middleware', () => {
     assert.equal(res.status, 401);
     const body = await res.json();
     assert.equal(body.status, 'error');
-    assert.match(body.message, /signature is invalid/i);
+    assert.match(body.message, /Invalid session token/i);
   });
 
   test('rejects request with 401 when token is expired', async () => {
@@ -222,7 +222,7 @@ describe('Clerk Authentication Middleware', () => {
     assert.equal(res.status, 401);
     const body = await res.json();
     assert.equal(body.status, 'error');
-    assert.match(body.message, /JWT is expired/i);
+    assert.match(body.message, /Invalid session token/i);
   });
 
   test('rejects request with 401 when issuer claim does not match expected issuer', async () => {
@@ -240,7 +240,7 @@ describe('Clerk Authentication Middleware', () => {
     assert.equal(res.status, 401);
     const body = await res.json();
     assert.equal(body.status, 'error');
-    assert.match(body.message, /Invalid JWT issuer claim/i);
+    assert.match(body.message, /Invalid session token/i);
   });
 
   test('rejects request with 401 when verified Clerk identity is not mapped to any database profile', async () => {
@@ -349,7 +349,7 @@ describe('Clerk Authentication Middleware', () => {
     assert.equal(res.status, 200);
     body = await res.json();
     assert.equal(body.status, 'ok');
-    assert.equal(body.user.role, 'supervisor');
+    assert.equal(body.user.role, 'admin');
   });
 
   test('strictly rejects mock Bearer UUIDs in production (NODE_ENV=production)', async () => {
@@ -367,7 +367,7 @@ describe('Clerk Authentication Middleware', () => {
       assert.equal(res.status, 401);
       const body = await res.json();
       assert.equal(body.status, 'error');
-      assert.match(body.message, /Mock authentication is strictly disabled in production/i);
+      assert.match(body.message, /Invalid session token/i);
     } finally {
       process.env.NODE_ENV = originalEnv;
     }

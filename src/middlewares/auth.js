@@ -41,8 +41,7 @@ export function getClerkVerifyOptions(env = process.env) {
     options.audience = env.CLERK_AUDIENCE;
   }
   if (env.CLERK_AUTHORIZED_PARTIES) {
-    options.authorizedParties = env.CLERK_AUTHORIZED_PARTIES
-      .split(',')
+    options.authorizedParties = env.CLERK_AUTHORIZED_PARTIES.split(',')
       .map((s) => s.trim())
       .filter(Boolean);
   }
@@ -59,7 +58,9 @@ export async function verifyClerkToken(token, options = getClerkVerifyOptions())
   if (customTokenVerifier) {
     return customTokenVerifier(token, options);
   }
-  return verifyToken(token, options);
+  const claims = await verifyToken(token, options);
+  validateSession(claims, options);
+  return claims;
 }
 
 /**
@@ -69,14 +70,33 @@ export async function verifyClerkToken(token, options = getClerkVerifyOptions())
  * 1. If req.user is already established by trusted upstream middleware, proceed.
  * 2. If no Authorization header is present, proceed (req.user remains undefined; protected routes will return 401).
  * 3. Validate Authorization header format ("Bearer <token>"). Reject malformed headers with HTTP 401.
- * 4. In the isolated Node test runner, allow mock Bearer UUIDs for isolated unit tests.
- *    In production (NODE_ENV === 'production'), mock UUIDs are strictly rejected with HTTP 401.
+ * 4. Reject raw UUID tokens in every environment.
  * 5. Cryptographically verify the Clerk JWT (signature, expiry, issuer, audience).
  * 6. Query PostgreSQL `profiles` table to map verified Clerk `sub` (clerk_user_id) to the internal profile.
  * 7. Reject unmapped identities with HTTP 401.
  * 8. Reject inactive profiles with HTTP 403.
  * 9. Set `req.user` with authoritative database role and internal UUID.
  */
+export function validateSession(claims, options = {}, strict = process.env.NODE_ENV === 'production') {
+  const now = Math.floor(Date.now() / 1000);
+  if (
+    typeof claims?.sub !== 'string' ||
+    !claims.sub.trim() ||
+    !Number.isFinite(claims.exp) ||
+    claims.exp <= now ||
+    (claims.nbf !== undefined && (!Number.isFinite(claims.nbf) || claims.nbf > now)) ||
+    (options.issuer && claims.iss !== options.issuer) ||
+    (options.audience && ![claims.aud].flat().includes(options.audience)) ||
+    (options.authorizedParties?.length && !options.authorizedParties.includes(claims.azp)) ||
+    (strict &&
+      (typeof claims.sid !== 'string' ||
+        !claims.sid.trim() ||
+        !options.issuer ||
+        !options.authorizedParties?.length)) ||
+    claims.sts === 'pending'
+  )
+    throw new Error('Invalid session token.');
+}
 export async function extractAuth(req, res, next) {
   try {
     if (req.user) {
@@ -102,33 +122,22 @@ export async function extractAuth(req, res, next) {
       return next(err);
     }
 
-    // Isolated test mock bypass: ONLY permitted if token is a bare UUID and NODE_ENV !== 'production'
-    if (isUUID(token)) {
-      if (!process.env.NODE_TEST_CONTEXT || process.env.NODE_ENV === 'production') {
-        const err = new Error('Authentication required. Mock authentication is strictly disabled in production.');
-        err.statusCode = 401;
-        return next(err);
-      }
-
-      const roleHeader = req.headers['x-test-role'];
-      req.user = {
-        id: token,
-        role: typeof roleHeader === 'string' && roleHeader.trim().length > 0 ? roleHeader.trim() : 'admin',
-      };
-      return next();
-    }
-
+    if (isUUID(token)) return next(Object.assign(new Error('Invalid session token.'), { statusCode: 401 }));
     // Production Clerk JWT cryptographic verification
     let verifiedPayload;
     try {
       verifiedPayload = await verifyClerkToken(token);
     } catch (verifyErr) {
-      const err = new Error(`Authentication required. ${verifyErr.message || 'Invalid token.'}`);
+      const err = new Error('Authentication required. Invalid session token.');
       err.statusCode = 401;
       return next(err);
     }
 
-    if (!verifiedPayload || typeof verifiedPayload.sub !== 'string' || verifiedPayload.sub.trim().length === 0) {
+    if (
+      !verifiedPayload ||
+      typeof verifiedPayload.sub !== 'string' ||
+      verifiedPayload.sub.trim().length === 0
+    ) {
       const err = new Error('Authentication required. Token missing subject claim (sub).');
       err.statusCode = 401;
       return next(err);
@@ -139,7 +148,7 @@ export async function extractAuth(req, res, next) {
     // Authoritative profile mapping from database
     const profileResult = await query(
       'SELECT id, clerk_user_id, email, full_name, role, ward_id, is_active FROM profiles WHERE clerk_user_id = $1',
-      [clerkUserId]
+      [clerkUserId],
     );
 
     if (!profileResult.rows.length && req.method === 'POST' && req.path === '/api/v1/reports/sync-profile') {
@@ -147,7 +156,9 @@ export async function extractAuth(req, res, next) {
       return next();
     }
     if (profileResult.rows.length === 0) {
-      const err = new Error('Authentication required. User profile not found for authenticated Clerk identity.');
+      const err = new Error(
+        'Authentication required. User profile not found for authenticated Clerk identity.',
+      );
       err.statusCode = 401;
       return next(err);
     }
@@ -160,6 +171,8 @@ export async function extractAuth(req, res, next) {
       return next(err);
     }
 
+    if (!['citizen', 'admin'].includes(profile.role))
+      return next(Object.assign(new Error('Account role unavailable.'), { statusCode: 403 }));
     req.user = {
       id: profile.id,
       clerk_user_id: profile.clerk_user_id,

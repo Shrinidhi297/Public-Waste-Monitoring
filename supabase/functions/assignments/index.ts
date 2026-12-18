@@ -638,5 +638,5 @@ export async function handleRequest(
 }
 
 if (typeof Deno !== 'undefined' && typeof (Deno as any).serve === 'function') {
-  (Deno as any).serve((req: Request) => handleRequest(req));
+  (Deno as any).serve(() => new Response('Retired. Use the Express API.', {status:410}));
 }

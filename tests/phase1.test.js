@@ -1,3 +1,7 @@
+import { runSlaEscalationJob } from '../bin/sla-escalation-job.js';
+import { checkRuntime } from '../src/security/readiness.js';
+import { setWebhookVerifier, resetWebhookVerifier } from '../src/controllers/webhooks.js';
+import sharp from 'sharp';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -19,7 +23,7 @@ test('phase 1: integrated PostgreSQL lifecycle', async (t) => {
   };
   const pool = { query, connect: async () => ({ query, release() {} }) };
   const migrate = () => runMigrations({ pool, closePoolOnFinish: false });
-  assert.equal((await migrate()).appliedCount, 17);
+  assert.equal((await migrate()).appliedCount, 18);
   assert.equal((await migrate()).appliedCount, 0);
   await db.exec(
     'CREATE SCHEMA storage; CREATE TABLE storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);',
@@ -44,6 +48,18 @@ test('phase 1: integrated PostgreSQL lifecycle', async (t) => {
   const vehicle_id = await id(
     "INSERT INTO collection_vehicles(vehicle_number,vehicle_type,capacity_kg) VALUES ('T1','compactor',100)",
   );
+  for (const role of ['anon', 'authenticated', 'pwm_worker']) {
+    await db.exec('SET ROLE ' + role);
+    await assert.rejects(db.query('SELECT * FROM collection_records'), /permission denied/);
+    await assert.rejects(db.query("UPDATE profiles SET role='admin'"), /permission denied/);
+    if (role === 'pwm_worker') assert.equal((await db.query('SELECT id FROM profiles')).rows.length, 1);
+    await db.exec('RESET ROLE');
+  }
+  await assert.rejects(checkRuntime(query), /unsafe/);
+  await db.exec('SET ROLE pwm_runtime');
+  await checkRuntime(query);
+  process.env.RATE_LIMIT_STORE = 'postgres';
+  await assert.rejects(db.query('DELETE FROM security_audit_events'), /permission denied/);
   setTokenVerifier(async (token) => ({ sub: token }));
   process.env.SUPABASE_STORAGE_BUCKET = 'waste-photos';
   process.env.SUPABASE_URL = 'https://storage.test';
@@ -62,9 +78,14 @@ test('phase 1: integrated PostgreSQL lifecycle', async (t) => {
     }
     if (pathname.includes('/authenticated/')) {
       if (!objects.has(pathname.split('waste-photos/')[1])) return new Response('', { status: 404 });
-      return new Response(Buffer.from('ffd8ff000000000000000000', 'hex'), {
-        headers: { 'Content-Type': 'image/jpeg' },
-      });
+      return new Response(
+        await sharp({ create: { width: 2, height: 2, channels: 3, background: 'white' } })
+          .jpeg()
+          .toBuffer(),
+        {
+          headers: { 'Content-Type': 'image/jpeg' },
+        },
+      );
     }
     return Response.json(
       JSON.parse(opts.body).paths.map((path) => ({
@@ -103,7 +124,6 @@ test('phase 1: integrated PostgreSQL lifecycle', async (t) => {
   assert.equal((await api('admin', 'assignments/options')).operators.length, 1);
   assert.equal((await api('owner', 'reports/me')).id, owner.id);
   const fresh = await api('fresh', 'reports/sync-profile', 'POST', {
-    role: 'admin',
     fullName: 'New citizen',
   });
   assert.equal(fresh.role, 'citizen');
@@ -122,6 +142,11 @@ test('phase 1: integrated PostgreSQL lifecycle', async (t) => {
   assert.equal((await api('owner', 'categories'))[0].id, category_id);
   assert.equal((await api('owner', 'reports/check-duplicate', 'POST', payload)).is_duplicate, false);
   const report = await api('owner', 'reports', 'POST', payload, 201);
+  await api('other', 'reports/' + report.id + '/history', 'GET', undefined, 404);
+  await api('other', 'reports/' + report.id, 'GET', undefined, 404);
+  const history = await api('owner', 'reports/' + report.id + '/history');
+  assert.equal(history.length, 1);
+  assert.equal('changed_by_name' in history[0], false);
   assert.equal((await api('owner', 'reports', 'POST', payload)).id, report.id);
   assert.equal((await api('other', 'reports/board')).length, 0);
   assert.equal((await api('other', 'reports')).length, 0);
@@ -156,7 +181,7 @@ test('phase 1: integrated PostgreSQL lifecycle', async (t) => {
   assert.equal(done.ui_state, 'Verified');
   assert.equal(done.status, 'resolved');
   assert.equal((await query('SELECT * FROM collection_records')).rows.length, 2);
-  assert.ok(done.audit_trail.some((a) => a.action.includes('Debris remains')));
+  assert.ok((await board())[0].audit_trail.some((a) => a.action.includes('Debris remains')));
   assert.equal((await api('other', 'notifications')).unread_count, 0);
   const inbox = await api('admin', 'notifications');
   assert.equal(inbox.notifications.filter((n) => n.type === 'NEW_REPORT').length, 1);
@@ -171,6 +196,18 @@ test('phase 1: integrated PostgreSQL lifecycle', async (t) => {
   await api('owner', 'reports/' + report.id + '/feedback', 'POST', { rating: 4 }, 201);
   await api('owner', 'reports/' + report.id + '/reopen', 'POST', { reason: 'More waste left behind' });
   assert.equal((await board())[0].ui_state, 'Reported');
+  await db.query(
+    "UPDATE waste_reports SET is_escalated=false,sla_deadline=now()-interval '1 hour' WHERE id=$1",
+    [report.id],
+  );
+  await db.exec('RESET ROLE;SET ROLE pwm_worker');
+  await assert.rejects(db.query('SELECT email FROM profiles'), /permission denied/);
+  assert.equal((await runSlaEscalationJob({ dbQuery: query })).escalated, 1);
+  await db.exec('RESET ROLE;SET ROLE pwm_runtime');
+  assert.equal(
+    (await db.query("SELECT id FROM notifications WHERE title LIKE 'SLA Escalation%'")).rows.length,
+    1,
+  );
   await api('admin', 'reports/' + report.id, 'DELETE');
   assert.equal((await board()).length, 0);
   // Run the compiled TypeScript client against the listening Express server.
@@ -192,6 +229,7 @@ test('phase 1: integrated PostgreSQL lifecycle', async (t) => {
   );
   const photo = new File([new Uint8Array(12)], 'photo.jpg', { type: 'image/jpeg' });
   await client.connect(async () => 'owner', 'Citizen');
+  assert.deepEqual(await client.checkSession(), { id: owner.id, role: 'citizen' });
   const submitted = await client.createReport({
     ...payload,
     idempotency_key: 'roundtrip',
@@ -214,6 +252,58 @@ test('phase 1: integrated PostgreSQL lifecycle', async (t) => {
   assert.match(verified.proof_photo_url, /token=test/);
   client.disconnect();
   const seed = readFileSync('database/seeds/dev_seed.sql', 'utf8');
+  assert.match(
+    (await db.query('SELECT after_photo_sha256 FROM collection_records')).rows[0].after_photo_sha256,
+    /^[a-f0-9]{64}$/,
+  );
+  assert.match(
+    (await db.query('SELECT photo_sha256 FROM waste_reports')).rows[0].photo_sha256,
+    /^[a-f0-9]{64}$/,
+  );
+  await assert.rejects(db.query("UPDATE collection_records SET after_photo_url='tamper'"), /Immutable/);
+  await assert.rejects(db.query("UPDATE waste_reports SET photo_url='tamper'"), /Immutable/);
+  await api('admin', 'admin/users/' + other.id + '/role', 'PATCH', { role: 'admin' });
+  await api('admin', 'admin/users/' + other.id + '/role', 'PATCH', { role: 'citizen' });
+  assert.equal(
+    (await db.query('SELECT actor_id FROM security_audit_events WHERE event_type=$1', ['role_admin'])).rows[0]
+      .actor_id,
+    admin.id,
+  );
+  setWebhookVerifier((raw) => JSON.parse(raw));
+  t.after(() => resetWebhookVerifier());
+  async function deliver(eventId, type, time, name) {
+    const response = await request('http://127.0.0.1:' + server.address().port + '/api/v1/webhooks/clerk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'svix-id': eventId, 'svix-timestamp': String(time) },
+      body: JSON.stringify({
+        type,
+        timestamp: time,
+        data: {
+          id: 'user_delivery',
+          first_name: name,
+          email_addresses: [{ id: 'mail', email_address: 'delivery@example.test' }],
+        },
+      }),
+    });
+    assert.equal(response.status, 200, await response.text());
+  }
+  await deliver('one', 'user.created', 100, 'One');
+  await deliver('two', 'user.updated', 200, 'Two');
+  await deliver('two', 'user.updated', 200, 'Duplicate');
+  await deliver('late', 'user.updated', 150, 'Stale');
+  const state = async () =>
+    (await db.query("SELECT full_name,is_active FROM profiles WHERE clerk_user_id='user_delivery'")).rows[0];
+  assert.equal((await state()).full_name, 'Two');
+  await deliver('end', 'user.deleted', 300, 'Two');
+  await deliver('revive', 'user.updated', 400, 'Three');
+  assert.equal((await state()).is_active, false);
+  assert.equal((await db.query('SELECT * FROM webhook_events')).rows.length, 3);
+  await assert.rejects(
+    db.query("UPDATE profiles SET is_active=true WHERE clerk_user_id='user_delivery'"),
+    /Deleted identity/,
+  );
+  await db.exec('RESET ROLE');
+  await assert.rejects(db.query('DELETE FROM security_audit_events'), /Immutable/);
   await db.exec(seed);
   await db.exec(seed);
   assert.equal((await query('SELECT * FROM wards WHERE ward_number=101')).rows.length, 1);
@@ -239,7 +329,7 @@ test('Upgrade root 016 without losing records, and stop on a portal-shaped datab
   }
   await db.exec(readFileSync('database/seeds/dev_seed.sql', 'utf8'));
   const before = await db.query('SELECT id FROM profiles ORDER BY id');
-  assert.equal((await migrate()).appliedCount, 1);
+  assert.equal((await migrate()).appliedCount, 2);
   assert.deepEqual((await db.query('SELECT id FROM profiles ORDER BY id')).rows, before.rows);
   await db.exec('ALTER TABLE waste_reports ADD COLUMN ui_state text');
   await assert.rejects(migrate(), /Legacy portal schema/);

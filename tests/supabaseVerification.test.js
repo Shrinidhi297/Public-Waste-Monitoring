@@ -20,7 +20,7 @@ const testEnv = {
 
 describe('Supabase Edge Function: verification', () => {
   beforeEach(() => {
-    resetTokenVerifier();
+    setTokenVerifier(async token=>({sub:token.replace(/^fixture:/,"")}));
     resetDbClient();
   });
 
@@ -32,7 +32,7 @@ describe('Supabase Edge Function: verification', () => {
   test('GET /verification/pending rejects citizen with 403 Forbidden', async () => {
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles WHERE id = $1')) {
+        if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
           return { rows: [{ id: sampleCitizenProfileId, role: 'citizen', is_active: true }] };
         }
         return { rows: [] };
@@ -41,7 +41,7 @@ describe('Supabase Edge Function: verification', () => {
 
     const req = new Request('https://edge.example.com/verification/pending', {
       method: 'GET',
-      headers: { Authorization: `Bearer ${sampleCitizenProfileId}` },
+      headers: { Authorization: `Bearer fixture:${sampleCitizenProfileId}` },
     });
 
     const res = await handleRequest(req, testEnv);
@@ -53,7 +53,7 @@ describe('Supabase Edge Function: verification', () => {
   test('GET /verification/pending returns empty array if supervisor has no assigned wards', async () => {
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles WHERE id = $1')) {
+        if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
           return { rows: [{ id: sampleSupervisorProfileId, role: 'supervisor', is_active: true }] };
         }
         if (sql.includes('FROM supervisor_ward_assignments')) {
@@ -65,7 +65,7 @@ describe('Supabase Edge Function: verification', () => {
 
     const req = new Request('https://edge.example.com/verification/pending', {
       method: 'GET',
-      headers: { Authorization: `Bearer ${sampleSupervisorProfileId}` },
+      headers: { Authorization: `Bearer fixture:${sampleSupervisorProfileId}` },
     });
 
     const res = await handleRequest(req, testEnv);
@@ -81,7 +81,7 @@ describe('Supabase Edge Function: verification', () => {
     setDbClient({
       query: async (sql, params) => {
         executedQueries.push(sql);
-        if (sql.includes('FROM profiles WHERE id = $1')) {
+        if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
           return { rows: [{ id: sampleSupervisorProfileId, role: 'supervisor', is_active: true }] };
         }
         if (sql.includes('FROM collection_records cr')) {
@@ -130,7 +130,7 @@ describe('Supabase Edge Function: verification', () => {
 
     const req = new Request(`https://edge.example.com/verification/${sampleRecordId}/approve`, {
       method: 'PATCH',
-      headers: { Authorization: `Bearer ${sampleSupervisorProfileId}` },
+      headers: { Authorization: `Bearer fixture:${sampleSupervisorProfileId}` },
     });
 
     const res = await handleRequest(req, testEnv);
@@ -149,7 +149,7 @@ describe('Supabase Edge Function: verification', () => {
   test('PATCH /verification/:recordId/approve rejects supervisor unassigned to ward with 403', async () => {
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles WHERE id = $1')) {
+        if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
           return { rows: [{ id: sampleSupervisorProfileId, role: 'supervisor', is_active: true }] };
         }
         if (sql.includes('FROM collection_records cr')) {
@@ -183,7 +183,7 @@ describe('Supabase Edge Function: verification', () => {
 
     const req = new Request(`https://edge.example.com/verification/${sampleRecordId}/approve`, {
       method: 'PATCH',
-      headers: { Authorization: `Bearer ${sampleSupervisorProfileId}` },
+      headers: { Authorization: `Bearer fixture:${sampleSupervisorProfileId}` },
     });
 
     const res = await handleRequest(req, testEnv);
@@ -195,7 +195,7 @@ describe('Supabase Edge Function: verification', () => {
   test('PATCH /verification/:recordId/reject requires non-empty rejection_reason', async () => {
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles WHERE id = $1')) {
+        if (sql.includes('FROM profiles WHERE clerk_user_id = $1')) {
           return { rows: [{ id: sampleSupervisorProfileId, role: 'supervisor', is_active: true }] };
         }
         return { rows: [] };
@@ -205,7 +205,7 @@ describe('Supabase Edge Function: verification', () => {
     const req = new Request(`https://edge.example.com/verification/${sampleRecordId}/reject`, {
       method: 'PATCH',
       headers: {
-        Authorization: `Bearer ${sampleSupervisorProfileId}`,
+        Authorization: `Bearer fixture:${sampleSupervisorProfileId}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ rejection_reason: '' }),

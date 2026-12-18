@@ -1,7 +1,8 @@
+process.env.NODE_ENV='test';
 import './storage-fixture.js';
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import app from '../src/app.js';
+import app from './fixture-app.js';
 import { setPool, closePool } from '../src/config/database.js';
 
 function authorized(url,options={}){
@@ -38,7 +39,6 @@ const sampleStaffId = '66666666-6666-6666-6666-666666666666';
 
 describe('POST /api/v1/reports', () => {
   const validPayload = {
-    reporter_id: sampleReporterId,
     ward_id: sampleWardId,
     category_id: sampleCategoryId,
     bin_id: sampleBinId,
@@ -183,7 +183,7 @@ describe('POST /api/v1/reports', () => {
       assert.equal(res.status, 401);
       const body = await res.json();
       assert.equal(body.status, 'error');
-      assert.match(body.message, /Authentication required/i);
+      assert.match(body.message, /Authentication required|Invalid session token/i);
     } finally {
       process.env.NODE_ENV = originalEnv;
     }
@@ -452,7 +452,7 @@ describe('PATCH /api/v1/reports/:id/status', () => {
         body: JSON.stringify({
           status: to,
           reason,
-          changed_by: sampleStaffId,
+
         }),
       });
 
@@ -548,7 +548,7 @@ describe('PATCH /api/v1/reports/:id/status', () => {
       { id: 'not-a-uuid', body: { status: 'verified' }, expected: /invalid report id format/i },
       { id: sampleReportId, body: { status: 'invalid_status' }, expected: /invalid status/i },
       { id: sampleReportId, body: {}, expected: /invalid or missing status/i },
-      { id: sampleReportId, body: { status: 'verified', changed_by: 'bad-uuid' }, expected: /invalid changed_by format/i },
+      { id: sampleReportId, body: { status: 'verified', changed_by: 'bad-uuid' }, expected: /Protected field/i },
     ];
 
     for (const { id, body, expected } of invalidCalls) {
@@ -698,7 +698,7 @@ describe('PATCH /api/v1/reports/:id/status', () => {
       assert.equal(res.status, 401);
       const body = await res.json();
       assert.equal(body.status, 'error');
-      assert.match(body.message, /Authentication required/i);
+      assert.match(body.message, /Authentication required|Invalid session token/i);
     } finally {
       process.env.NODE_ENV = originalEnv;
     }

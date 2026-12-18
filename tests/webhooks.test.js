@@ -2,7 +2,8 @@ import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { Webhook } from 'standardwebhooks';
 import app from '../src/app.js';
-import { setPool, closePool } from '../src/config/database.js';
+import {setPool} from './transaction-fixture.js';
+import { closePool } from '../src/config/database.js';
 import { setWebhookVerifier, resetWebhookVerifier } from '../src/controllers/webhooks.js';
 
 let server;
@@ -603,7 +604,7 @@ describe('POST /api/v1/webhooks/clerk', () => {
 
     const res = await fetch(`${baseUrl}/api/v1/webhooks/clerk`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json','svix-id':'fixture','svix-timestamp':'123' },
       body: JSON.stringify({ custom: 'unverified' }),
     });
 

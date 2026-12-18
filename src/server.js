@@ -1,7 +1,13 @@
 import 'dotenv/config';
 import app, { mountReadiness } from './app.js';
-import { closePool, checkConnection } from './config/database.js';
+import { query, closePool, checkConnection } from './config/database.js';
 import { createShutdownHandler } from './shutdown.js';
+
+import {checkConfiguration,checkRuntime} from './security/readiness.js';
+import {persistEvent} from './security/policy.js';
+checkConfiguration();
+if(process.env.NODE_ENV==='production')await checkRuntime(query);
+app.locals.securityEvents=persistEvent;
 
 const PORT = Number(process.env.PORT) || 5000;
 const HOST = process.env.HOST || '0.0.0.0';

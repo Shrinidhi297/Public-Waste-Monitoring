@@ -115,6 +115,7 @@ function fault(message: string) {
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const current = generation;
   const jwt = await token();
+  if (!jwt && current === generation) window.dispatchEvent(new CustomEvent('portal-revoked'));
   if (!jwt || current !== generation) throw new Error('Sign in again to continue.');
   const res = await fetch(base + path, {
     method,
@@ -129,7 +130,15 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
   });
   if (current !== generation) throw new Error('Session changed.');
   if (res.status === 401 || res.status === 403) {
-    if (res.status === 401) publish([]);
+    if (
+      res.status === 401 ||
+      payload.code === 'MFA_REQUIRED' ||
+      path === '/session' ||
+      /inactive|role unavailable/i.test(payload.message || '')
+    ) {
+      publish([]);
+      window.dispatchEvent(new CustomEvent('portal-revoked'));
+    }
     fault(payload.message || 'Session unavailable. Sign in again.');
   }
   if (!res.ok) throw new Error(payload.message || 'Request failed.');
@@ -192,6 +201,9 @@ export const api = {
     account = profile.id;
     void refresh();
     return profile;
+  },
+  async checkSession() {
+    return request<Pick<Profile, 'id' | 'role'>>('/session');
   },
   disconnect() {
     generation++;
@@ -281,6 +293,8 @@ export const api = {
           headers: { Authorization: 'Bearer ' + jwt },
           signal,
         });
+        if (!signal.aborted && (res.status === 401 || res.status === 403))
+          window.dispatchEvent(new CustomEvent('portal-revoked'));
         if (!res.ok || !res.body) return;
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = '';

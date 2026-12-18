@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { before, after } from 'node:test';
 const original = global.fetch;
 before(() => {
@@ -8,7 +9,7 @@ before(() => {
     if (!String(url).startsWith('https://storage.test/')) return original(url, options);
     if (String(url).includes('/upload/sign/')) return Response.json({ url: url + '?token=test' });
     if (String(url).includes('/authenticated/'))
-      return new Response(Buffer.from('ffd8ff000000000000000000', 'hex'), {
+      return new Response(await sharp({create:{width:2,height:2,channels:3,background:'white'}}).jpeg().toBuffer(), {
         headers: { 'content-type': 'image/jpeg' },
       });
     throw Error('Unexpected storage route');

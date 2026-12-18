@@ -19,7 +19,7 @@ const testEnv = {
 
 describe('Supabase Edge Function: assignments', () => {
   beforeEach(() => {
-    resetTokenVerifier();
+    setTokenVerifier(async token=>({sub:token.replace(/^fixture:/,"")}));
     resetDbClient();
   });
 
@@ -31,7 +31,7 @@ describe('Supabase Edge Function: assignments', () => {
   test('POST /assignments rejects citizen with 403 Forbidden', async () => {
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles WHERE id = $1')) {
+        if (/FROM profiles WHERE (clerk_user_)?id =/.test(sql)) {
           return { rows: [{ id: sampleCitizenProfileId, role: 'citizen', is_active: true }] };
         }
         return { rows: [] };
@@ -41,7 +41,7 @@ describe('Supabase Edge Function: assignments', () => {
     const req = new Request('https://edge.example.com/assignments', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${sampleCitizenProfileId}`,
+        Authorization: `Bearer fixture:${sampleCitizenProfileId}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ report_id: sampleReportId, vehicle_id: sampleVehicleId, driver_id: sampleDriverProfileId }),
@@ -56,7 +56,7 @@ describe('Supabase Edge Function: assignments', () => {
   test('POST /assignments requires at least report_id or bin_id', async () => {
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles WHERE id = $1')) {
+        if (/FROM profiles WHERE (clerk_user_)?id =/.test(sql)) {
           return { rows: [{ id: sampleSupervisorProfileId, role: 'supervisor', is_active: true }] };
         }
         return { rows: [] };
@@ -66,7 +66,7 @@ describe('Supabase Edge Function: assignments', () => {
     const req = new Request('https://edge.example.com/assignments', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${sampleSupervisorProfileId}`,
+        Authorization: `Bearer fixture:${sampleSupervisorProfileId}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ vehicle_id: sampleVehicleId, driver_id: sampleDriverProfileId }),
@@ -84,10 +84,10 @@ describe('Supabase Edge Function: assignments', () => {
     setDbClient({
       query: async (sql, params) => {
         executedQueries.push(sql);
-        if (sql.includes('FROM profiles WHERE id = $1') && params?.[0] === sampleSupervisorProfileId) {
+        if (/FROM profiles WHERE (clerk_user_)?id =/.test(sql) && params?.[0] === sampleSupervisorProfileId) {
           return { rows: [{ id: sampleSupervisorProfileId, role: 'supervisor', is_active: true }] };
         }
-        if (sql.includes('FROM profiles WHERE id = $1') && params?.[0] === sampleDriverProfileId) {
+        if (/FROM profiles WHERE (clerk_user_)?id =/.test(sql) && params?.[0] === sampleDriverProfileId) {
           return { rows: [{ id: sampleDriverProfileId, role: 'driver', is_active: true, ward_id: null }] };
         }
         if (sql.includes('FROM collection_vehicles WHERE id = $1')) {
@@ -125,7 +125,7 @@ describe('Supabase Edge Function: assignments', () => {
     const req = new Request('https://edge.example.com/assignments', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${sampleSupervisorProfileId}`,
+        Authorization: `Bearer fixture:${sampleSupervisorProfileId}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -152,7 +152,7 @@ describe('Supabase Edge Function: assignments', () => {
   test('PATCH /assignments/:id/start allows assigned driver to start assignment', async () => {
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles WHERE id = $1')) {
+        if (/FROM profiles WHERE (clerk_user_)?id =/.test(sql)) {
           return { rows: [{ id: sampleDriverProfileId, role: 'driver', is_active: true }] };
         }
         if (sql.includes('FROM collection_assignments WHERE id = $1')) {
@@ -189,7 +189,7 @@ describe('Supabase Edge Function: assignments', () => {
     const req = new Request(`https://edge.example.com/assignments/${sampleAssignmentId}/start`, {
       method: 'PATCH',
       headers: {
-        Authorization: `Bearer ${sampleDriverProfileId}`,
+        Authorization: `Bearer fixture:${sampleDriverProfileId}`,
       },
     });
 
@@ -203,7 +203,7 @@ describe('Supabase Edge Function: assignments', () => {
   test('PATCH /assignments/:id/complete updates assignment to completed and creates record', async () => {
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles WHERE id = $1')) {
+        if (/FROM profiles WHERE (clerk_user_)?id =/.test(sql)) {
           return { rows: [{ id: sampleDriverProfileId, role: 'driver', is_active: true }] };
         }
         if (sql.includes('FROM collection_assignments WHERE id = $1')) {
@@ -242,7 +242,7 @@ describe('Supabase Edge Function: assignments', () => {
     const req = new Request(`https://edge.example.com/assignments/${sampleAssignmentId}/complete`, {
       method: 'PATCH',
       headers: {
-        Authorization: `Bearer ${sampleDriverProfileId}`,
+        Authorization: `Bearer fixture:${sampleDriverProfileId}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -263,7 +263,7 @@ describe('Supabase Edge Function: assignments', () => {
   test('PATCH /assignments/:id/complete rejects without after_photo_url', async () => {
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles WHERE id = $1')) {
+        if (/FROM profiles WHERE (clerk_user_)?id =/.test(sql)) {
           return { rows: [{ id: sampleDriverProfileId, role: 'driver', is_active: true }] };
         }
         return { rows: [] };
@@ -273,7 +273,7 @@ describe('Supabase Edge Function: assignments', () => {
     const req = new Request(`https://edge.example.com/assignments/${sampleAssignmentId}/complete`, {
       method: 'PATCH',
       headers: {
-        Authorization: `Bearer ${sampleDriverProfileId}`,
+        Authorization: `Bearer fixture:${sampleDriverProfileId}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({

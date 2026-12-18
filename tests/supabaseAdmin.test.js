@@ -16,7 +16,7 @@ const testEnv = {
 
 describe('Supabase Edge Function: admin (supervisor ward management)', () => {
   beforeEach(() => {
-    resetTokenVerifier();
+    setTokenVerifier(async token=>({sub:token.replace(/^fixture:/,"")}));
     resetDbClient();
   });
 
@@ -28,7 +28,7 @@ describe('Supabase Edge Function: admin (supervisor ward management)', () => {
   test('GET /admin/supervisors/:supervisorId/wards returns assigned wards for admin', async () => {
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles') && sql.includes('WHERE id = $1')) {
+        if (sql.includes('FROM profiles') && /WHERE (clerk_user_)?id =/.test(sql)) {
           if (params?.[0] === sampleAdminId) {
             return { rows: [{ id: sampleAdminId, role: 'admin', is_active: true }] };
           }
@@ -58,7 +58,7 @@ describe('Supabase Edge Function: admin (supervisor ward management)', () => {
     const req = new Request(`https://edge.example.com/admin/supervisors/${sampleSupervisorId}/wards`, {
       method: 'GET',
       headers: {
-        Authorization: `Bearer ${sampleAdminId}`,
+        Authorization: `Bearer fixture:${sampleAdminId}`,
       },
     });
 
@@ -75,7 +75,7 @@ describe('Supabase Edge Function: admin (supervisor ward management)', () => {
 
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles') && sql.includes('WHERE id = $1')) {
+        if (sql.includes('FROM profiles') && /WHERE (clerk_user_)?id =/.test(sql)) {
           if (params?.[0] === sampleAdminId) {
             return { rows: [{ id: sampleAdminId, role: 'admin', is_active: true }] };
           }
@@ -111,7 +111,7 @@ describe('Supabase Edge Function: admin (supervisor ward management)', () => {
     const req = new Request(`https://edge.example.com/admin/supervisors/${sampleSupervisorId}/wards`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${sampleAdminId}`,
+        Authorization: `Bearer fixture:${sampleAdminId}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -131,7 +131,7 @@ describe('Supabase Edge Function: admin (supervisor ward management)', () => {
   test('POST /admin/supervisors/:supervisorId/wards returns 409 if already assigned', async () => {
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles') && sql.includes('WHERE id = $1')) {
+        if (sql.includes('FROM profiles') && /WHERE (clerk_user_)?id =/.test(sql)) {
           if (params?.[0] === sampleAdminId) {
             return { rows: [{ id: sampleAdminId, role: 'admin', is_active: true }] };
           }
@@ -152,7 +152,7 @@ describe('Supabase Edge Function: admin (supervisor ward management)', () => {
     const req = new Request(`https://edge.example.com/admin/supervisors/${sampleSupervisorId}/wards`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${sampleAdminId}`,
+        Authorization: `Bearer fixture:${sampleAdminId}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -171,7 +171,7 @@ describe('Supabase Edge Function: admin (supervisor ward management)', () => {
 
     setDbClient({
       query: async (sql, params) => {
-        if (sql.includes('FROM profiles') && sql.includes('WHERE id = $1')) {
+        if (sql.includes('FROM profiles') && /WHERE (clerk_user_)?id =/.test(sql)) {
           if (params?.[0] === sampleAdminId) {
             return { rows: [{ id: sampleAdminId, role: 'admin', is_active: true }] };
           }
@@ -196,7 +196,7 @@ describe('Supabase Edge Function: admin (supervisor ward management)', () => {
     const req = new Request(`https://edge.example.com/admin/supervisors/${sampleSupervisorId}/wards/${sampleWardId}`, {
       method: 'DELETE',
       headers: {
-        Authorization: `Bearer ${sampleAdminId}`,
+        Authorization: `Bearer fixture:${sampleAdminId}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
