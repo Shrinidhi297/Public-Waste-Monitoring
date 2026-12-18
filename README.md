@@ -1,3 +1,5 @@
+> **Phase 3 workflow** — See [operating rules and changes](docs/PHASE3.md), [local testing](docs/LOCAL_TESTING.md) and [migration 019 handover](docs/ADMIN_HANDOVER.md).
+
 > **Phase 2 security** — Start with the [local checks and administrator handover](docs/PHASE2.md). Migration 018 and dedicated database roles are required for production.
 
 > **Phase 1 integration** — See [setup, database migration and acceptance checks](docs/PHASE1.md) first. The architecture and demo descriptions below predate this branch. Use Express for all portal operations. Do not deploy the legacy Edge writers or bootstrap SQL against the integrated database.

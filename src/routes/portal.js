@@ -9,15 +9,17 @@ router.get('/reports/board', requireAuth, async (req, res) => {
   // One authorized snapshot feeds the map, HUD counts, queues and history.
   const { rows } = await query(
     `
-    SELECT r.id,r.report_number,r.reporter_id,r.ward_id,r.category_id,r.bin_id,r.priority,
+    SELECT r.id,r.report_number,r.reporter_id,r.ward_id,r.category_id,r.bin_id,r.priority,(SELECT bin_code FROM bins WHERE id=r.bin_id) AS bin_code,
       r.latitude::float,r.longitude::float,r.address_description,r.description,r.photo_url,
       r.status,r.created_at,r.updated_at,r.resolved_at,w.name AS ward_name,k.name AS category_name,
       a.id AS assignment_id,a.driver_id,p.full_name AS driver_name,a.status AS assignment_status,
       c.id AS record_id,c.verification_status,c.after_photo_url AS proof_photo_url,
       c.driver_notes AS proof_notes,c.collected_at AS proof_submitted_at,c.verified_at,c.supervisor_notes AS verification_notes,
-      CASE WHEN r.status='resolved' THEN 'Verified'
-        WHEN r.status='in_progress' AND c.verification_status='pending' THEN 'Proof uploaded'
-        WHEN r.status IN ('assigned','in_progress') THEN 'Assigned' ELSE 'Reported' END AS ui_state,
+      workflow_stage(r.status,c.verification_status) AS ui_state,
+      r.sla_deadline,r.is_escalated,r.reopened_count,a.scheduled_date,
+      r.status NOT IN ('resolved','rejected') AND coalesce(r.sla_deadline<now(),false) AS overdue,
+      (SELECT rating FROM report_feedback f WHERE f.report_id=r.id AND f.cycle=r.reopened_count) AS rating,
+      (SELECT reason FROM report_status_history h WHERE h.report_id=r.id AND h.new_status='rejected' ORDER BY created_at DESC LIMIT 1) AS rejection_reason,
       coalesce((SELECT json_agg(json_build_object('id',h.id,'timestamp',h.created_at,
         'action',coalesce(h.reason,h.new_status),'actor_name',coalesce(u.full_name,'System'),
         'actor_role',coalesce(u.role,'system')) ORDER BY h.created_at,h.id)
@@ -32,15 +34,16 @@ router.get('/reports/board', requireAuth, async (req, res) => {
     ORDER BY r.created_at DESC,r.id`,
     [req.user.role === 'admin', req.user.id],
   );
-  if(req.user.role!=='admin')for(const row of rows){
-    delete row.driver_id;
-    delete row.driver_name;
-    delete row.assignment_id;
-    delete row.record_id;
-    delete row.proof_notes;
-    if(row.verification_status!=='rejected')delete row.verification_notes;
-    row.audit_trail=row.audit_trail.map(({timestamp,actor_role})=>({timestamp,actor_role}));
-  }
+  if (req.user.role !== 'admin')
+    for (const row of rows) {
+      delete row.driver_id;
+      delete row.driver_name;
+      delete row.assignment_id;
+      delete row.record_id;
+      delete row.proof_notes;
+      if (row.verification_status !== 'rejected') delete row.verification_notes;
+      row.audit_trail = row.audit_trail.map(({ timestamp, actor_role }) => ({ timestamp, actor_role }));
+    }
   try {
     await signPhotos(rows);
   } catch (error) {

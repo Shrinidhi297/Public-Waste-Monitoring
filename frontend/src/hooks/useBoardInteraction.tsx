@@ -1,5 +1,6 @@
+import { binStates } from '../lib/workflow';
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import { BinState, InteractiveTarget, ORDERED_STATES, generateDeterministicCity } from '../lib/constants';
+import { BinState, InteractiveTarget, generateDeterministicCity } from '../lib/constants';
 import { api, WasteReport } from '../lib/api';
 
 interface BoardInteractionContextType {
@@ -17,8 +18,8 @@ interface BoardInteractionContextType {
   restoreAllBins: () => void;
   closeCard: () => void;
   setIsKeyboardListOpen: (open: boolean) => void;
-  timeSec: number;
-  getLiveBinState: (binId: number, forcedState?: BinState | null) => BinState;
+
+  getLiveBinState: (binId: number, forcedState?: BinState | null) => BinState | null;
   getLiveCounts: (forcedState?: BinState | null) => Record<BinState, number>;
   totalActiveBins: number;
 }
@@ -40,19 +41,9 @@ export function BoardInteractionProvider({ children }: { children: React.ReactNo
   // Subscribe to real-time report updates
   useEffect(() => {
     const unsub = api.subscribe((reps) => {
-      setRealtimeReports(reps.filter(r=>r.status!=='rejected'));
+      setRealtimeReports(reps.filter((r) => r.status !== 'rejected'));
     });
     return () => unsub();
-  }, []);
-
-  // Telemetry clock for real-time live bin cycles
-  const [timeSec, setTimeSec] = useState<number>(() => Math.floor(Date.now() / 1000));
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTimeSec((prev) => prev + 1);
-    }, 1000);
-    return () => clearInterval(timer);
   }, []);
 
   const { bins } = useMemo(() => generateDeterministicCity(), []);
@@ -96,22 +87,9 @@ export function BoardInteractionProvider({ children }: { children: React.ReactNo
     setDeletedBinIds([]);
   };
 
-  const getLiveBinState = (binId: number, forcedState: BinState | null = null): BinState => {
-    // If real reports are present, bind bin state to real-time report status
-    if (realtimeReports.length > 0) {
-      const report =
-        realtimeReports.find((r) => r.bin_id === `bin-${binId}` || r.bin_id === `BIN-${binId}`) ||
-        realtimeReports[(binId - 1) % realtimeReports.length];
-      if (report?.ui_state) {
-        return report.ui_state;
-      }
-    }
-    if(forcedState)return forcedState;
-    // Natural progression cycle every ~3.6s with deterministic offset per bin
-    const cycleIndex = Math.floor((timeSec * 0.28 + binId * 0.4) % ORDERED_STATES.length);
-    return ORDERED_STATES[cycleIndex];
-  };
-
+  const states = useMemo(() => binStates(realtimeReports), [realtimeReports]);
+  const getLiveBinState = (binId: number, forcedState: BinState | null = null) =>
+    forcedState ?? states.get(binId) ?? null;
   const getLiveCounts = (forcedState: BinState | null = null): Record<BinState, number> => {
     const counts: Record<BinState, number> = {
       Reported: 0,
@@ -120,7 +98,7 @@ export function BoardInteractionProvider({ children }: { children: React.ReactNo
       Verified: 0,
     };
 
-    if (realtimeReports.length > 0 && !forcedState) {
+    if (!forcedState) {
       realtimeReports.forEach((r) => {
         if (counts[r.ui_state] !== undefined) {
           counts[r.ui_state]++;
@@ -132,7 +110,7 @@ export function BoardInteractionProvider({ children }: { children: React.ReactNo
     bins.forEach((b) => {
       if (deletedBinIds.includes(b.id)) return;
       const state = getLiveBinState(b.id, forcedState);
-      counts[state]++;
+      if (state) counts[state]++;
     });
 
     return counts;
@@ -157,7 +135,7 @@ export function BoardInteractionProvider({ children }: { children: React.ReactNo
         restoreAllBins,
         closeCard,
         setIsKeyboardListOpen,
-        timeSec,
+
         getLiveBinState,
         getLiveCounts,
         totalActiveBins,

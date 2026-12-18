@@ -259,7 +259,7 @@ export async function approveVerification(req, res, next) {
         SELECT
           cr.id,
           cr.assignment_id,
-          cr.verification_status,
+          cr.verification_status,cr.submitted_by,
           a.id AS assignment_pk,
           a.status AS assignment_status,
           a.report_id,
@@ -279,6 +279,8 @@ export async function approveVerification(req, res, next) {
       }
 
       const record = recordResult.rows[0];
+      if(process.env.REQUIRE_INDEPENDENT_REVIEW==='true'&&(!record.submitted_by||record.submitted_by===actor.id))
+        throw Object.assign(Error('Another administrator must approve this evidence.'),{statusCode:403});
 
       // Step C: Resolve collection's ward and enforce ward-level authorization
       const { wardId } = await resolveCollectionWard(client, record);

@@ -1,3 +1,4 @@
+import {deadline,sameRequest,checkBoundary} from '../services/workflow.js';
 import { randomBytes } from 'node:crypto';
 import { query, withTransaction } from '../config/database.js';
 import { verifyObject } from './uploads.js';
@@ -59,13 +60,13 @@ export async function createReport(req, res, next) {
     if (typeof idempotency_key === 'string' && idempotency_key.trim().length > 0) {
       const existing = await query(
         `SELECT id, report_number, reporter_id, ward_id, bin_id, category_id,
-                latitude, longitude, address_description, description, photo_url,
+                latitude, longitude, address_description, description, photo_url,photo_sha256,
                 status, priority, sla_deadline, is_escalated, created_at, updated_at
          FROM waste_reports
          WHERE idempotency_key = $1 AND reporter_id=$2 AND deleted_at IS NULL`,
         [idempotency_key.trim(),req.user?.id]
       );
-      if (existing.rows.length > 0) {
+      if (existing.rows.length > 0) {await verifyRetry(existing.rows[0],req);delete existing.rows[0].photo_sha256;
         return res.status(200).json({
           status: 'success',
           data: existing.rows[0],
@@ -148,8 +149,8 @@ export async function createReport(req, res, next) {
     const digest=await verifyObject(photoUrl,reporterId);
     const reportNumber = generateReportNumber();
 
-    const slaHours = normalizedPriority === 'urgent' ? 12 : (normalizedPriority === 'high' ? 24 : (normalizedPriority === 'medium' ? 48 : 72));
-    const slaDeadline = new Date(Date.now() + slaHours * 3600 * 1000).toISOString();
+    const slaDeadline=deadline(normalizedPriority);
+    if(process.env.ENFORCE_WARD_BOUNDARIES==='true')await checkBoundary(query,ward_id,lat,lon);
 
     // Insert report and initial status history in a transaction
     const createdReport = await withTransaction(async (client) => {
@@ -246,7 +247,7 @@ export async function createReport(req, res, next) {
     if(err.code==='23514')return res.status(422).json({status:'error',message:'Choose an active category and valid photo.'});
     if(err.code==='23505' && err.constraint==='report_retry_per_owner') {
       const replay=await query('SELECT * FROM waste_reports WHERE reporter_id=$1 AND idempotency_key=$2 AND deleted_at IS NULL',[req.user.id,req.body.idempotency_key.trim()]);
-      if(replay.rows.length)return res.json({status:'success',data:replay.rows[0]});
+      if(replay.rows.length){try{await verifyRetry(replay.rows[0],req)}catch(error){return next(error)}delete replay.rows[0].photo_sha256;return res.json({status:'success',data:replay.rows[0]});}
       return res.status(409).json({message:'This submission was archived.'});
     }
     // Gracefully handle PostgreSQL foreign key violations (code 23503)
@@ -909,7 +910,7 @@ export function sanitizeCsvField(val) {
   if (val === null || val === undefined) return '';
   let str = String(val);
   // Neutralize formula injection
-  if (/^[=+\-@\t\r]/.test(str)) {
+  if (/^(?:[\t\r\n]|\s*[=+\-@])/.test(str)) {
     str = `'${str}`;
   }
   if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
@@ -949,6 +950,10 @@ export async function exportReportsCsv(req, res, next) {
     }
 
     const { ward_id, status, date_from, date_to } = req.query;
+    const badDate=value=>value!==undefined&&(!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value);
+    if((ward_id!==undefined&&!isValidUUID(ward_id))||(status!==undefined&&!ALLOWED_STATUSES.has(status))||
+      badDate(date_from)||badDate(date_to)||(date_from&&date_to&&date_from>date_to))
+      return res.status(400).json({message:'Invalid export filter. Use a valid ward, stage and UTC date range.'});
     const conditions = ['wr.deleted_at IS NULL'];
     const params = [];
     let paramIndex = 1;
@@ -975,12 +980,12 @@ export async function exportReportsCsv(req, res, next) {
 
     if (date_from) {
       conditions.push(`wr.created_at >= $${paramIndex++}`);
-      params.push(date_from);
+      params.push(new Date(date_from).toISOString());
     }
 
     if (date_to) {
       conditions.push(`wr.created_at <= $${paramIndex++}`);
-      params.push(date_to);
+      params.push(new Date(Date.parse(date_to)+86400000).toISOString());
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -1058,7 +1063,8 @@ export async function exportReportsCsv(req, res, next) {
  */
 export async function checkDuplicateReport(req, res, next) {
   try {
-    const { latitude, longitude, category_id, radius_meters = 50 } = req.body || {};
+    const { latitude, longitude, category_id, radius_meters = Number(process.env.DUPLICATE_RADIUS_METERS)||50 } = req.body || {};
+    if(category_id!=null&&!isValidUUID(category_id))return res.status(400).json({message:'Invalid category.'});
 
     const lat = parseFloat(latitude);
     const lon = parseFloat(longitude);
@@ -1073,6 +1079,7 @@ export async function checkDuplicateReport(req, res, next) {
       latitude: lat,
       longitude: lon,
       category_id: category_id || null,
+      hours:Math.max(1,Math.min(720,Number(process.env.DUPLICATE_WINDOW_HOURS)||48)),
       radiusMeters: Math.min(Math.max(parseInt(radius_meters, 10) || 50, 10), 500),
     });
 
@@ -1193,8 +1200,8 @@ export async function submitReportFeedback(req, res, next) {
     }
 
     const { rating, comments } = req.body || {};
-    const numRating = parseInt(rating, 10);
-    if (isNaN(numRating) || numRating < 1 || numRating > 5) {
+    const numRating = typeof rating==="number"?rating:typeof rating==="string"&&/^[1-5]$/.test(rating)?Number(rating):NaN;
+    if (!Number.isInteger(numRating) || numRating < 1 || numRating > 5) {
       const err = new Error('Rating must be an integer between 1 and 5.');
       err.statusCode = 400;
       return next(err);
@@ -1228,7 +1235,7 @@ export async function submitReportFeedback(req, res, next) {
     const insertSql = `
       INSERT INTO report_feedback (report_id, citizen_id, rating, comments)
       VALUES ($1, $2, $3, $4)
-      ON CONFLICT (report_id) DO UPDATE
+      ON CONFLICT (report_id,cycle) DO UPDATE
       SET rating = EXCLUDED.rating,
           comments = EXCLUDED.comments,
           created_at = NOW()
@@ -1247,6 +1254,7 @@ export async function submitReportFeedback(req, res, next) {
       data: feedbackResult.rows[0],
     });
   } catch (err) {
+    if(err.code==='23514')return res.status(409).json({message:'Resolution changed. Refresh and retry.'});
     next(err);
   }
 }
@@ -1316,7 +1324,7 @@ export async function reopenReport(req, res, next) {
 
       const updateResult = await client.query(
         `UPDATE waste_reports
-         SET status = 'verified',
+         SET status = 'submitted',
              resolved_at = NULL,
              is_escalated = TRUE,
              escalated_at = NOW(),
@@ -1336,7 +1344,7 @@ export async function reopenReport(req, res, next) {
 
       await client.query(
         `INSERT INTO report_status_history (report_id, previous_status, new_status, changed_by, reason)
-         VALUES ($1, 'resolved', 'verified', $2, $3)`,
+         VALUES ($1, 'resolved', 'submitted', $2, $3)`,
         [id, actor.id, `Reopened by citizen: ${reason.trim()}`]
       );
 
@@ -1351,4 +1359,10 @@ export async function reopenReport(req, res, next) {
   } catch (err) {
     next(err);
   }
+}
+
+async function verifyRetry(row,req){
+ const changed=!sameRequest(row,req.body)|| (row.photo_url!==req.body.photo_url &&
+ (!row.photo_sha256||row.photo_sha256!==await verifyObject(req.body.photo_url,req.user.id)));
+ if(changed)throw Object.assign(Error('This request already created a different report. Review your reports before starting a new submission.'),{statusCode:409});
 }

@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import React, { useState, useEffect, useRef } from 'react';
 import { Bell, CheckCheck, Sparkles, Trash2, X, ExternalLink, Volume2, VolumeX, Music } from 'lucide-react';
 import { api, AppNotification, isNotificationForUser } from '../lib/api';
@@ -5,9 +6,11 @@ import { useAuthRole } from '../hooks/useAuthRole';
 import { playDongSound, isSoundEnabled, setSoundEnabled } from '../lib/sound';
 
 export function NotificationBell() {
+  const navigate = useNavigate();
   const { role, userId, isLoaded } = useAuthRole();
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
+  const [live, setLive] = useState(false);
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const [latestToast, setLatestToast] = useState<AppNotification | null>(null);
   const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
@@ -33,7 +36,7 @@ export function NotificationBell() {
       const fresh =
         seen &&
         items.find((n) => !n.is_read && !seen!.has(n.id) && isNotificationForUser(n, userId, effectiveRole));
-      seen = new Set(items.map((n) => n.id));
+      seen = new Set([...(seen || []), ...items.map((n) => n.id)].slice(-500));
       setNotifications(items);
       setUnreadCount(unread_count);
       if (fresh) {
@@ -42,7 +45,7 @@ export function NotificationBell() {
         clearTimeout(toastTimer);
         toastTimer = setTimeout(() => setLatestToast(null), 5000);
       }
-    });
+    }, setLive);
 
     // Close dropdown on click outside
     const handleClickOutside = (e: MouseEvent) => {
@@ -164,7 +167,7 @@ export function NotificationBell() {
             : 'bg-glass border-line hover:border-accent/40 text-ink/80 hover:text-ink hover:bg-glass/80'
         }`}
         aria-label="Notifications"
-        title="Open notifications"
+        title={live ? 'Notifications · Live' : 'Notifications · Polling every 30 seconds'}
       >
         <Bell className="w-4 h-4" />
         {unreadCount > 0 && (
@@ -246,7 +249,17 @@ export function NotificationBell() {
                 return (
                   <div
                     key={notif.id}
-                    onClick={() => !notif.is_read && handleMarkRead(notif.id)}
+                    onClick={async () => {
+                      if (!notif.is_read) await handleMarkRead(notif.id);
+                      if (notif.report_id) {
+                        setIsOpen(false);
+                        navigate(
+                          (role === 'admin' ? '/admin' : '/report') +
+                            '?report=' +
+                            encodeURIComponent(notif.report_id),
+                        );
+                      }
+                    }}
                     className={`p-3.5 px-4 transition-colors cursor-pointer flex items-start gap-3 ${
                       notif.is_read
                         ? 'opacity-65 hover:opacity-100 hover:bg-glass/40'

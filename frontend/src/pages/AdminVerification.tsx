@@ -53,10 +53,19 @@ export function AdminVerification({
     allReports.find((r) => r.id === initialId) || proofQueue[0] || reportedQueue[0] || allReports[0] || null,
   );
 
+  useEffect(() => {
+    if (initialId) setSelectedReport(allReports.find((r) => r.id === initialId) || null);
+  }, [initialId]);
   // Sync selectedReport when reports load or update from Express
   useEffect(() => {
     if (!selectedReport) {
-      const initial = proofQueue[0] || reportedQueue[0] || assignedQueue[0] || allReports[0] || null;
+      const initial =
+        allReports.find((r) => r.id === initialId) ||
+        proofQueue[0] ||
+        reportedQueue[0] ||
+        assignedQueue[0] ||
+        allReports[0] ||
+        null;
       if (initial) setSelectedReport(initial);
     } else {
       const fresh = allReports.find((r) => r.id === selectedReport.id);
@@ -75,6 +84,9 @@ export function AdminVerification({
   useEffect(() => {
     setRejectionReason('');
     setShowRejectModal(false);
+    setDate('');
+    setVehicle('');
+    setOperator('');
   }, [selectedReport?.id]);
   async function rejectReport() {
     if (!selectedReport) return;
@@ -93,7 +105,18 @@ export function AdminVerification({
     if (!selectedReport) return;
     setProcessing(true);
     try {
-      await scheduleCollection(selectedReport.id, operator, vehicle, date);
+      if (selectedReport.status === 'assigned' && selectedReport.assignment_id) {
+        const reason = prompt('Why are you changing this assignment?');
+        if (!reason?.trim()) return;
+        await api.reschedule(
+          selectedReport.id,
+          selectedReport.assignment_id,
+          operator,
+          vehicle,
+          date,
+          reason.trim(),
+        );
+      } else await scheduleCollection(selectedReport.id, operator, vehicle, date);
       setToastMessage('Collection scheduled.');
       setTimeout(() => setToastMessage(null), 4000);
     } catch (err: any) {
@@ -416,6 +439,8 @@ export function AdminVerification({
                   <div className="space-y-1.5 p-3 rounded-card border border-line bg-glass">
                     <span className="text-xs font-semibold text-ink">1. Citizen report photo</span>
                     <img
+                      onClick={(e) => window.open(e.currentTarget.src, '_blank', 'noopener,noreferrer')}
+                      title="Open original photo"
                       src={selectedReport.photo_url}
                       onLoad={() => setBeforeReady(selectedReport.photo_url || '')}
                       onError={() => setBeforeReady('')}
@@ -430,6 +455,8 @@ export function AdminVerification({
                     <span className="text-xs font-semibold text-ink">2. Collection proof photo</span>
                     {selectedReport.proof_photo_url ? (
                       <img
+                        onClick={(e) => window.open(e.currentTarget.src, '_blank', 'noopener,noreferrer')}
+                        title="Open original proof"
                         src={selectedReport.proof_photo_url}
                         onLoad={() => setAfterReady(selectedReport.proof_photo_url || '')}
                         onError={() => setAfterReady('')}
@@ -455,7 +482,7 @@ export function AdminVerification({
               {/* ACTION PANELS DEPENDING ON STATE */}
 
               {/* Case 1: Needs Scheduling */}
-              {reportedQueue.includes(selectedReport) && (
+              {(reportedQueue.includes(selectedReport) || selectedReport.status === 'assigned') && (
                 <div className="p-4 rounded-card border border-accent/40 bg-accent/10 space-y-3">
                   <h4 className="text-xs font-bold text-accent flex items-center gap-1.5">
                     <UserPlus className="w-4 h-4" />
@@ -465,7 +492,7 @@ export function AdminVerification({
                         : 'Schedule collection'}
                     </span>
                   </h4>
-                  {selectedReport.status !== 'in_progress' && (
+                  {['submitted', 'verified'].includes(selectedReport.status) && (
                     <button disabled={processing} onClick={rejectReport} className="text-sm underline">
                       Reject invalid report
                     </button>
@@ -520,7 +547,13 @@ export function AdminVerification({
                       type="button"
                       onClick={handleScheduleCollection}
                       disabled={processing || !operator || !vehicle || !date}
-                      text={processing ? 'Scheduling...' : 'Schedule collection'}
+                      text={
+                        processing
+                          ? 'Scheduling...'
+                          : selectedReport.status === 'assigned'
+                            ? 'Reschedule collection'
+                            : 'Schedule collection'
+                      }
                       className="w-auto py-2.5 px-6 font-semibold text-xs disabled:opacity-50 shadow-sm"
                     />
                   </div>

@@ -24,6 +24,7 @@ export interface WasteReport {
   category_id?: string;
   category_name?: string;
   bin_id?: string;
+  bin_code?: string;
   latitude: number;
   longitude: number;
   address_description: string;
@@ -32,6 +33,14 @@ export interface WasteReport {
   priority: 'low' | 'medium' | 'high' | 'urgent';
   status: 'submitted' | 'assigned' | 'in_progress' | 'resolved' | 'verified' | 'rejected';
   ui_state: BinState;
+  sla_deadline?: string;
+  scheduled_date?: string;
+  reopened_count?: number;
+  resolved_at?: string;
+  overdue?: boolean;
+  is_escalated?: boolean;
+  rating?: number;
+  rejection_reason?: string;
   assignment_id?: string;
   assignment_status?: string;
   verification_status?: string;
@@ -164,8 +173,8 @@ async function refreshReports() {
   }
 }
 const refresh = () => refreshReports().catch(() => undefined);
-async function mutate(path: string, method: string, body?: unknown) {
-  const value = await request(path, method, body).catch((error) => {
+async function mutate<T = unknown>(path: string, method: string, body?: unknown) {
+  const value = await request<T>(path, method, body).catch((error) => {
     void refresh();
     throw error;
   });
@@ -224,7 +233,7 @@ export const api = {
   getWards: () => request<Ward[]>('/wards'),
   options: () => request<Options>('/assignments/options'),
   duplicate: (data: unknown) => request<{ is_duplicate: boolean }>('/reports/check-duplicate', 'POST', data),
-  createReport: (data: unknown) => mutate('/reports', 'POST', data),
+  createReport: (data: unknown) => mutate<WasteReport>('/reports', 'POST', data),
   scheduleCollection: (id: string, driver_id: string, vehicle_id: string, scheduled_date: string) =>
     mutate('/assignments', 'POST', {
       report_id: id,
@@ -233,6 +242,22 @@ export const api = {
       scheduled_date,
       validate_report: true,
       rejected_record_id: item(id).verification_status === 'rejected' ? item(id).record_id : undefined,
+    }),
+  reschedule: (
+    report_id: string,
+    replace_assignment_id: string,
+    driver_id: string,
+    vehicle_id: string,
+    scheduled_date: string,
+    notes: string,
+  ) =>
+    mutate('/assignments', 'POST', {
+      report_id,
+      replace_assignment_id,
+      driver_id,
+      vehicle_id,
+      scheduled_date,
+      notes,
     }),
   start: (id: string) => mutate('/assignments/' + item(id).assignment_id + '/start', 'PATCH', {}),
   uploadProof: (id: string, path: string, notes: string) =>
@@ -248,7 +273,32 @@ export const api = {
     mutate('/reports/' + id + '/status', 'PATCH', { status: 'rejected', reason }),
   deleteReport: (id: string) => mutate('/reports/' + id, 'DELETE'),
   reopen: (id: string, reason: string) => mutate('/reports/' + id + '/reopen', 'POST', { reason }),
-  feedback: (id: string, rating: number) => mutate('/reports/' + id + '/feedback', 'POST', { rating }),
+  feedback: (id: string, rating: number, comments?: string) =>
+    mutate('/reports/' + id + '/feedback', 'POST', { rating, comments }),
+  async downloadCsv(day: string) {
+    const current = generation;
+    const jwt = await token();
+    if (!jwt || current !== generation) throw Error('Sign in again.');
+    const query = day ? '?date_from=' + encodeURIComponent(day) + '&date_to=' + encodeURIComponent(day) : '';
+    const response = await fetch(base + '/reports/export/csv' + query, {
+      headers: { Authorization: 'Bearer ' + jwt },
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!response.ok || !response.headers.get('content-type')?.includes('text/csv'))
+      throw Error(
+        response.status === 403
+          ? 'Sign in again with a second factor before export.'
+          : 'Report export unavailable.',
+      );
+    const blob = await response.blob();
+    if (current !== generation) throw Error('Account changed.');
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'reports-' + (day || 'all') + '.csv';
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+  },
   async uploadPhotoFile(file: File, assignment_id?: string) {
     const ticket = await request<{ upload_url: string; path: string }>('/uploads/presigned-url', 'POST', {
       file_name: file.name,
@@ -270,7 +320,7 @@ export const api = {
   markNotificationRead: (id: string, _user: string, _role: string) =>
     request('/notifications/' + id + '/read', 'PATCH', {}),
   markAllNotificationsRead: (_role: string, _user: string) => request('/notifications/read-all', 'PATCH', {}),
-  watch(onSync: (inbox: Inbox) => void) {
+  watch(onSync: (inbox: Inbox) => void, onLive?: (live: boolean) => void) {
     const controller = new AbortController();
     const { signal } = controller;
     let sequence = 0;
@@ -296,6 +346,7 @@ export const api = {
         if (!signal.aborted && (res.status === 401 || res.status === 403))
           window.dispatchEvent(new CustomEvent('portal-revoked'));
         if (!res.ok || !res.body) return;
+        onLive?.(true);
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = '';
         while (!signal.aborted) {
@@ -309,7 +360,10 @@ export const api = {
       } catch {
         /* Recover with a fresh JWT below. */
       } finally {
-        if (!signal.aborted) retry = window.setTimeout(stream, 5000);
+        if (!signal.aborted) {
+          onLive?.(false);
+          retry = window.setTimeout(stream, 5000);
+        }
       }
     };
     let retry = 0;

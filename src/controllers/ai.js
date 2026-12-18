@@ -27,9 +27,7 @@ export async function classifyWasteImage(req, res, next) {
       }
     }
 
-    // High-fidelity heuristic classification baseline
-    // If external AI service endpoint is configured in environment, it will be queried;
-    // otherwise our robust classification engine computes category confidence scores.
+    // Compatibility scores from file-name keywords only. No image inference.
     const urlLower = (photo_url || '').toLowerCase();
 
     let dominantCategory = 'PLASTIC';
@@ -82,6 +80,8 @@ export async function classifyWasteImage(req, res, next) {
       data: {
         dominant_category: dominantCategory,
         category_name: dominantName,
+        method:'url_keyword_heuristic',
+        calibrated:false,
         confidence,
         is_overflow: isOverflow,
         suggested_priority: suggestedPriority,

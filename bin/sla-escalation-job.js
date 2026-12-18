@@ -50,37 +50,34 @@ export async function runSlaEscalationJob(options = {}) {
 
     for (const report of overdueReports) {
       // Mark as escalated
-      await queryFn(
+      const claimed = await queryFn(
         `UPDATE waste_reports
          SET is_escalated = TRUE,
              escalated_at = NOW(),
              updated_at = NOW()
-         WHERE id = $1`,
-        [report.id]
+         WHERE id = $1 AND NOT is_escalated AND deleted_at IS NULL AND sla_deadline<now() AND status NOT IN ('resolved','rejected') RETURNING id`,
+        [report.id],
       );
 
-      const admins=await queryFn("SELECT id FROM profiles WHERE role = 'admin' AND is_active = TRUE");
-      const recipientIds=admins.rows.map(row=>row.id);
+      if (!claimed.rowCount) continue;
+      const admins = await queryFn("SELECT id FROM profiles WHERE role = 'admin' AND is_active = TRUE");
+      const recipientIds = admins.rows.map((row) => row.id);
       // Dispatch escalation notifications
       for (const recipientId of recipientIds) {
-        try {
-          await createNotification(
-            { query: queryFn },
-            {
-              recipient_id: recipientId,
-              recipient_role: 'admin',
-              report_id: report.id,
-              title: `SLA Escalation: ${report.report_number}`,
-              message: `Report ${report.report_number} in ward "${report.ward_name || report.ward_id}" has exceeded its SLA resolution deadline. Immediate action is required.`,
-              type: 'system',
-              entity_type: 'waste_report',
-              entity_id: report.id,
-            }
-          );
-        } catch (notifErr) {
-          // Failure to send notification should not abort the escalation transaction
-          console.error(`Failed to dispatch escalation notification for report ${report.id}:`, notifErr.message);
-        }
+        const receipt = await createNotification(
+          { query: queryFn },
+          {
+            recipient_id: recipientId,
+            recipient_role: 'admin',
+            report_id: report.id,
+            title: `SLA Escalation: ${report.report_number}`,
+            message: `Report ${report.report_number} in ward "${report.ward_name || report.ward_id}" has exceeded its SLA resolution deadline. Immediate action is required.`,
+            type: 'system',
+            entity_type: 'waste_report',
+            entity_id: report.id,
+          },
+        );
+        if (!receipt) throw Error('SLA notification failed');
       }
 
       escalatedCount++;

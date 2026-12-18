@@ -77,7 +77,7 @@ export function CitizenReport() {
         setWards(w);
         setCategories(c);
       })
-      .catch(() => alert('Ward and category lists unavailable. Reload to retry.'));
+      .catch(() => setNotice('Ward and category lists unavailable. Reload to retry.'));
   }, []);
   // Simple Form State
   const [selectedIssue, setSelectedIssue] = useState<IssueType>(draft.issue || 'overflowing');
@@ -86,14 +86,23 @@ export function CitizenReport() {
   const [latitude, setLatitude] = useState<number>(draft.latitude ?? 12.9716);
   const [longitude, setLongitude] = useState<number>(draft.longitude ?? 77.5946);
   const [description, setDescription] = useState<string>(draft.description || '');
+  const pendingUpload = React.useRef<{ file: File; path: string } | null>(null);
+  useEffect(() => {
+    pendingUpload.current = null;
+  }, [photo]);
   const [photoUrl, setPhotoUrl] = useState('');
 
   const [showMap, setShowMap] = useState(false);
   const [locating, setLocating] = useState(false);
   const [locationStatus, setLocationStatus] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
+  useEffect(() => {
+    const id = searchParams.get('report');
+    if (id) setSelectedReportId(id);
+  }, [searchParams]);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
   useEffect(() => {
@@ -120,7 +129,7 @@ export function CitizenReport() {
       });
       setSaved(true);
     } catch {
-      alert('Unable to save a draft on this device.');
+      setNotice('Unable to save a draft on this device.');
     }
   }
   // If redirected from 3D board with a specific bin
@@ -143,6 +152,7 @@ export function CitizenReport() {
 
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
+        if (pos.coords.accuracy > 150) setNotice('GPS accuracy is low. Check the map pin before submitting.');
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
         setPinned(true);
@@ -152,21 +162,21 @@ export function CitizenReport() {
         try {
           const res = await fetch(
             `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
-            { headers: { Accept: 'application/json' } },
+            { signal: AbortSignal.timeout(8000), headers: { Accept: 'application/json' } },
           );
           if (res.ok) {
             const data = await res.json();
             if (data?.display_name) {
-              setAddress(data.display_name);
+              setAddress((old) => (old.trim() ? old : data.display_name));
               const road = data.address?.road || data.address?.neighbourhood || 'Current location';
               setLocationStatus(`Location locked at ${road}`);
             } else {
-              setAddress(`Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
+              setAddress((old) => (old.trim() ? old : `Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`));
               setLocationStatus('Location locked');
             }
           }
         } catch {
-          setAddress(`Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
+          setAddress((old) => (old.trim() ? old : `Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`));
           setLocationStatus('Location locked');
         } finally {
           setLocating(false);
@@ -182,18 +192,27 @@ export function CitizenReport() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || locating) return;
+    setNotice('');
     if (!pinned) {
       setShowMap(true);
-      alert('Select the location on the map or use GPS.');
+      setNotice('Select the location on the map or use GPS.');
+      return;
+    }
+    if (
+      photo &&
+      (!['image/jpeg', 'image/png', 'image/webp'].includes(photo.type) || photo.size > 5242880 || !photo.size)
+    ) {
+      setNotice('Choose a JPEG, PNG or WebP photo up to 5 MB.');
       return;
     }
     if (!photo || !ward || !category || !address.trim()) {
-      alert('Choose a ward, category, address and photo.');
+      setNotice('Choose a ward, category, address and photo.');
       return;
     }
     saveDraft();
     if (!navigator.onLine) {
-      alert('Offline. Your report has not been submitted. Retry when connected.');
+      setNotice('Offline. Your report has not been submitted. Retry when connected.');
       return;
     }
     setSubmitting(true);
@@ -209,8 +228,11 @@ export function CitizenReport() {
       )
         return;
       setUploadingPhoto(true);
-      const path = await api.uploadPhotoFile(photo);
-      await createReport({
+      const path =
+        pendingUpload.current?.file === photo ? pendingUpload.current.path : await api.uploadPhotoFile(photo);
+      pendingUpload.current = { file: photo, path };
+      setUploadingPhoto(false);
+      const receipt = await createReport({
         idempotency_key: requestKey,
         ward_id: ward,
         category_id: category,
@@ -228,10 +250,11 @@ export function CitizenReport() {
       setRequestKey(crypto.randomUUID());
       setDescription('');
       playDongSound();
-      setToastMessage(PREDEFINED_MESSAGES.reportSubmitted);
+      setToastMessage(PREDEFINED_MESSAGES.reportSubmitted + ' · ' + receipt.report_number);
       setTimeout(() => setToastMessage(null), 4500);
     } catch (err: any) {
-      alert(err.message || 'Failed to submit report. Please check your connection.');
+      if (/photo|storage|upload/i.test(err.message || '')) pendingUpload.current = null;
+      setNotice(err.message || 'Failed to submit report. Please check your connection.');
     } finally {
       setSubmitting(false);
       setUploadingPhoto(false);
@@ -246,6 +269,20 @@ export function CitizenReport() {
         desc: report.verification_notes || 'See report history.',
         color: 'text-red-500',
         dot: 'bg-red-500',
+      };
+    if (report.status === 'submitted' && report.reopened_count)
+      return {
+        label: 'Reopened',
+        desc: 'Waiting for re-collection',
+        color: 'text-amber-600',
+        dot: 'bg-amber-500',
+      };
+    if (report.assignment_status === 'in_progress')
+      return {
+        label: 'Collection underway',
+        desc: 'Collection has started',
+        color: 'text-blue-500',
+        dot: 'bg-blue-500',
       };
     switch (report.ui_state) {
       case 'Reported':
@@ -288,6 +325,17 @@ export function CitizenReport() {
 
   return (
     <div className="relative z-10 min-h-screen min-h-[100dvh] pt-20 xs:pt-24 sm:pt-28 pb-[max(4rem,calc(env(safe-area-inset-bottom)+2rem))] px-3.5 xs:px-4 sm:px-6 max-w-7xl 3xl:max-w-[1440px] mx-auto pointer-events-auto">
+      {notice && (
+        <div
+          role="alert"
+          className="fixed bottom-5 inset-x-4 z-[200] mx-auto max-w-lg rounded-xl bg-panel text-ink border border-line p-4 shadow-lg"
+        >
+          {notice}
+          <button type="button" className="ml-3 underline" onClick={() => setNotice('')}>
+            Dismiss
+          </button>
+        </div>
+      )}
       {/* Toast Notification */}
       {toastMessage && (
         <div
@@ -519,13 +567,13 @@ export function CitizenReport() {
             {/* Submit Button */}
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || locating}
               className="w-full py-3.5 min-h-[48px] px-6 rounded-2xl font-headline font-bold text-sm bg-accent hover:bg-accent/90 text-bg shadow-lg hover:shadow-[0_0_25px_rgba(20,184,138,0.4)] transition-all cursor-pointer flex items-center justify-center gap-2"
             >
               {submitting ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Submitting report...</span>
+                  <span>{uploadingPhoto ? 'Uploading photo…' : 'Submitting report…'}</span>
                 </>
               ) : (
                 <>
@@ -584,6 +632,11 @@ export function CitizenReport() {
                     />
                   </div>
 
+                  {report.rejection_reason && (
+                    <p className="text-sm text-amber-600">Reason · {report.rejection_reason}</p>
+                  )}
+                  {report.rating && <p className="text-xs text-muted">Your rating · {report.rating}/5</p>}
+                  {report.overdue && <p className="text-xs text-amber-600">Past the collection deadline</p>}
                   {/* Expanded Details */}
                   {isExpanded && (
                     <div className="mt-4 pt-3 border-t border-line/60 space-y-3 text-xs animate-in fade-in duration-200">
@@ -599,10 +652,14 @@ export function CitizenReport() {
                               const rating = prompt('Rate this collection from 1 to 5');
                               if (rating)
                                 try {
-                                  await api.feedback(report.id, Number(rating));
-                                  alert('Feedback saved.');
+                                  if (!/^[1-5]$/.test(rating))
+                                    throw Error('Choose a whole number from 1 to 5.');
+                                  const comments = prompt('Optional feedback', '');
+                                  if (comments === null) return;
+                                  await api.feedback(report.id, Number(rating), comments);
+                                  setNotice('Feedback saved.');
                                 } catch (e) {
-                                  alert(String(e));
+                                  setNotice(String(e));
                                 }
                             }}
                           >
@@ -616,7 +673,7 @@ export function CitizenReport() {
                                 try {
                                   await api.reopen(report.id, reason);
                                 } catch (e) {
-                                  alert(String(e));
+                                  setNotice(String(e));
                                 }
                             }}
                           >

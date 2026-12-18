@@ -1,3 +1,5 @@
+import { useSearchParams } from 'react-router-dom';
+import { queue, defaults, summarize, progress } from '../lib/workflow';
 import React, { useState } from 'react';
 import { useReports } from '../hooks/useReports';
 import { useAuthRole } from '../hooks/useAuthRole';
@@ -55,7 +57,10 @@ export function AdminPortal() {
   };
 
   // Global filter across all reports (single unified Admin scope)
-  const filteredReports = reports.filter((report) => {
+  const [filters, setFilters] = useState(defaults);
+  const [page, setPage] = useState(0);
+  React.useEffect(() => setPage(0), [filters, statusFilter, searchQuery]);
+  const matches = reports.filter((report) => {
     const matchesStatus =
       statusFilter === 'all' ||
       (report.status === 'rejected' ? 'Rejected' : report.ui_state) === statusFilter;
@@ -67,15 +72,34 @@ export function AdminPortal() {
     return matchesStatus && matchesSearch;
   });
 
+  const result = queue(matches, filters);
+  const pages = Math.max(1, Math.ceil(result.length / 15));
+  const current = Math.min(page, pages - 1);
+  const filteredReports = result.slice(current * 15, current * 15 + 15);
+  const stats = summarize(reports);
   // KPI calculations
   const totalReports = reports.length;
   const verifiedCount = reports.filter((r) => r.ui_state === 'Verified').length;
   const proofCount = reports.filter((r) => r.ui_state === 'Proof uploaded').length;
   const assignedCount = reports.filter((r) => r.ui_state === 'Assigned').length;
   const reportedCount = reports.filter((r) => r.status !== 'rejected' && r.ui_state === 'Reported').length;
-  const resolutionRate = totalReports > 0 ? Math.round((verifiedCount / totalReports) * 100) : 100;
+  const resolutionRate = stats.resolution;
 
   const [reviewId, setReviewId] = useState('');
+  const [params] = useSearchParams();
+  React.useEffect(() => {
+    const id = params.get('report');
+    if (id) {
+      const target = reports.find((r) => r.id === id);
+      if (target?.status === 'rejected') {
+        setSearchQuery(target.report_number);
+        setActiveTab('reports');
+      } else {
+        setReviewId(id);
+        setActiveTab('verification');
+      }
+    }
+  }, [params, reports.length]);
   const handleAdminVerify = (id: string) => {
     setReviewId(id);
     setActiveTab('verification');
@@ -294,6 +318,91 @@ export function AdminPortal() {
             </div>
           </div>
 
+          <section aria-label="Collection queue" className="mb-4 space-y-3 text-xs text-ink">
+            <div className="flex flex-wrap gap-3 text-muted">
+              <span>{stats.overdue} overdue</span>
+              <span>{stats.reopened} reopened</span>
+              <span>{stats.hours} h average resolution</span>
+              <span>{stats.satisfaction} / 5 satisfaction</span>
+            </div>
+            <div className="flex flex-wrap gap-2 items-center">
+              {(['ward_name', 'category_name', 'priority', 'sort'] as const).map((key, i) => (
+                <select
+                  key={key}
+                  className="p-2 bg-panel rounded-xl border border-line"
+                  aria-label={['Ward', 'Category', 'Priority', 'Sort'][i]}
+                  value={filters[key]}
+                  onChange={(e) => setFilters({ ...filters, [key]: e.target.value })}
+                >
+                  {key !== 'sort' && <option value="">All {['wards', 'categories', 'priorities'][i]}</option>}
+                  {(key === 'sort'
+                    ? ['newest', 'oldest', 'priority', 'deadline']
+                    : [...new Set(reports.map((row) => row[key]).filter(Boolean))]
+                  ).map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              ))}
+              <input
+                type="date"
+                aria-label="Submission date UTC"
+                className="p-2 bg-panel rounded-xl border border-line"
+                value={filters.day}
+                onChange={(e) => setFilters({ ...filters, day: e.target.value })}
+              />
+              <label>
+                <input
+                  type="checkbox"
+                  checked={filters.overdue}
+                  onChange={(e) => setFilters({ ...filters, overdue: e.target.checked })}
+                />{' '}
+                Overdue only
+              </label>
+              <button
+                className="text-accent underline"
+                onClick={async () => {
+                  try {
+                    await api.downloadCsv(filters.day);
+                  } catch (e) {
+                    setToastMessage(String(e));
+                    setTimeout(() => setToastMessage(null), 5500);
+                  }
+                }}
+              >
+                {filters.day ? 'Export full UTC day' : 'Export all reports'} (CSV)
+              </button>
+              <button
+                onClick={() => {
+                  setFilters(defaults);
+                  setSearchQuery('');
+                  setStatusFilter('all');
+                }}
+              >
+                Reset filters
+              </button>
+            </div>
+            <div className="flex items-center gap-3">
+              <span aria-live="polite">
+                {result.length} reports · Page {current + 1} of {pages}
+              </span>
+              <button
+                disabled={!current}
+                className="disabled:opacity-40"
+                onClick={() => setPage(current - 1)}
+              >
+                Previous
+              </button>
+              <button
+                disabled={current + 1 >= pages}
+                className="disabled:opacity-40"
+                onClick={() => setPage(current + 1)}
+              >
+                Next
+              </button>
+            </div>
+          </section>
           {/* Mobile Card List (< md: iPhone / Android) */}
           <div className="md:hidden space-y-3">
             {filteredReports.length === 0 ? (
@@ -305,7 +414,16 @@ export function AdminPortal() {
                 <div key={report.id} className="p-4 rounded-2xl border border-line bg-glass/40 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono font-bold text-xs text-ink">{report.report_number}</span>
-                    {report.verification_status === 'rejected' ? 'Recollection required' : null}
+                    <div className="text-xs text-muted">
+                      {progress(report) !== report.ui_state && report.status !== 'rejected'
+                        ? progress(report)
+                        : ''}{' '}
+                      {report.priority} {report.overdue ? ' · Overdue' : ''}{' '}
+                      {report.is_escalated ? ' · Escalated' : ''}{' '}
+                      {report.sla_deadline && !['rejected', 'resolved'].includes(report.status)
+                        ? ' · Due ' + new Date(report.sla_deadline).toLocaleString()
+                        : ''}
+                    </div>
                     {report.status === 'rejected' ? (
                       'Rejected'
                     ) : (
@@ -377,7 +495,16 @@ export function AdminPortal() {
                         <div className="text-[11px] text-muted truncate">{report.description}</div>
                       </td>
                       <td className="py-3 px-4">
-                        {report.verification_status === 'rejected' ? 'Recollection required' : null}
+                        <div className="text-xs text-muted">
+                          {progress(report) !== report.ui_state && report.status !== 'rejected'
+                            ? progress(report)
+                            : ''}{' '}
+                          {report.priority} {report.overdue ? ' · Overdue' : ''}{' '}
+                          {report.is_escalated ? ' · Escalated' : ''}{' '}
+                          {report.sla_deadline && !['rejected', 'resolved'].includes(report.status)
+                            ? ' · Due ' + new Date(report.sla_deadline).toLocaleString()
+                            : ''}
+                        </div>
                         {report.status === 'rejected' ? 'Rejected' : <StateChip state={report.ui_state} />}
                       </td>
                       <td className="py-3 px-4">

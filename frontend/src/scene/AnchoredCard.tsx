@@ -93,15 +93,15 @@ export function AnchoredCard() {
       {/* 1. BIN TARGET */}
       {selectedTarget.type === 'bin' && (() => {
         const binId = Number(selectedTarget.id);
-        const currentState: BinState =
+        const currentState =
           getLiveBinState(binId);
-        const currentOrder = ORDERED_STATES.indexOf(currentState);
+        const currentOrder = currentState?ORDERED_STATES.indexOf(currentState):-1;
 
         return (
           <div className="space-y-3.5">
             <div className="flex items-center justify-between">
               <span className="text-xs text-muted">Illustrative city view</span>
-              <StateChip state={currentState} size="sm" />
+              {currentState?<StateChip state={currentState} size="sm" />:<span className="text-xs text-muted">No linked report</span>}
             </div>
 
             {/* 4-segment progress bar */}

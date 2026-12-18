@@ -13,7 +13,7 @@ export function calculateDistanceMeters(lat1, lon1, lat2, lon2) {
   const a =
     Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
     Math.cos(phi1) * Math.cos(phi2) * Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0,1-a)));
 
   return Math.round(R * c);
 }
@@ -47,6 +47,7 @@ export async function findNearbyActiveReports(clientOrParams, maybeParams) {
 
   // Bounding box filter for index acceleration (~1 deg latitude ~ 111 km)
   const degDelta = (radiusMeters + 100) / 111000;
+  const lonDelta=degDelta/Math.max(0.00001,Math.cos(Math.min(90,Math.abs(lat)+degDelta)*Math.PI/180));
 
   let sql = `
     SELECT
@@ -65,9 +66,9 @@ export async function findNearbyActiveReports(clientOrParams, maybeParams) {
       AND status IN ('submitted', 'verified', 'assigned', 'in_progress')
       AND created_at >= NOW() - ($1 || ' hours')::interval
       AND latitude BETWEEN $2 AND $3
-      AND longitude BETWEEN $4 AND $5
+      AND (longitude BETWEEN $4 AND $5 OR longitude+360 BETWEEN $4 AND $5 OR longitude-360 BETWEEN $4 AND $5)
   `;
-  const queryParams = [hours, lat - degDelta, lat + degDelta, lon - degDelta, lon + degDelta];
+  const queryParams = [hours, lat - degDelta, lat + degDelta, lon - lonDelta, lon + lonDelta];
 
   if (category_id) {
     sql += ' AND category_id = $6';

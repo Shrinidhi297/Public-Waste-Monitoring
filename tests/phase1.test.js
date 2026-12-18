@@ -23,7 +23,7 @@ test('phase 1: integrated PostgreSQL lifecycle', async (t) => {
   };
   const pool = { query, connect: async () => ({ query, release() {} }) };
   const migrate = () => runMigrations({ pool, closePoolOnFinish: false });
-  assert.equal((await migrate()).appliedCount, 18);
+  assert.equal((await migrate()).appliedCount, 19);
   assert.equal((await migrate()).appliedCount, 0);
   await db.exec(
     'CREATE SCHEMA storage; CREATE TABLE storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);',
@@ -239,7 +239,7 @@ test('phase 1: integrated PostgreSQL lifecycle', async (t) => {
   await client.connect(async () => 'admin', 'Admin');
   const [queued] = await client.refreshReports();
   assert.equal(queued.id, submitted.id);
-  await client.scheduleCollection(submitted.id, admin.id, vehicle_id, '2026-12-18');
+  await client.scheduleCollection(submitted.id, admin.id, vehicle_id, new Date().toISOString().slice(0,10));
   await client.start(submitted.id);
   const [started] = await client.refreshReports();
   const evidence = await client.uploadPhotoFile(photo, started.assignment_id);
@@ -329,7 +329,7 @@ test('Upgrade root 016 without losing records, and stop on a portal-shaped datab
   }
   await db.exec(readFileSync('database/seeds/dev_seed.sql', 'utf8'));
   const before = await db.query('SELECT id FROM profiles ORDER BY id');
-  assert.equal((await migrate()).appliedCount, 2);
+  assert.equal((await migrate()).appliedCount, 3);
   assert.deepEqual((await db.query('SELECT id FROM profiles ORDER BY id')).rows, before.rows);
   await db.exec('ALTER TABLE waste_reports ADD COLUMN ui_state text');
   await assert.rejects(migrate(), /Legacy portal schema/);

@@ -29,3 +29,5 @@ Thumbs.db
 .temp/
 **/.temp/
 supabase/.temp/
+
+/qa/pg-*/

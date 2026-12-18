@@ -35,8 +35,8 @@ function SingleBin({ data, forcedState, reducedMotion }: SingleBinProps) {
 
   const isSelected = selectedTarget?.type === 'bin' && selectedTarget?.id === data.id;
 
-  const currentColor = useRef<THREE.Color>(new THREE.Color(REPORT_STATES[data.initialState].color));
-  const targetColor = useRef<THREE.Color>(new THREE.Color(REPORT_STATES[data.initialState].color));
+  const currentColor = useRef<THREE.Color>(new THREE.Color('#8293a1'));
+  const targetColor = useRef<THREE.Color>(new THREE.Color('#8293a1'));
 
   useFrame((state, delta) => {
     const time = state.clock.getElapsedTime();
@@ -45,7 +45,7 @@ function SingleBin({ data, forcedState, reducedMotion }: SingleBinProps) {
     const currentState = getLiveBinState(data.id, forcedState);
 
     // Eased color lerp
-    targetColor.current.set(REPORT_STATES[currentState].color);
+    targetColor.current.set(currentState?REPORT_STATES[currentState].color:'#8293a1');
     currentColor.current.lerp(targetColor.current, Math.min(1, delta * 4.0));
 
     if (bodyMaterialRef.current) {

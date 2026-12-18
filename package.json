@@ -9,6 +9,7 @@
     "dev:backend": "node --watch src/server.js",
     "dev:frontend": "npm run dev --prefix frontend",
     "test": "node --test",
+    "test:workflow": "node --test qa/workflow.mjs",
     "test:edge": "node --test tests/supabase*.test.js",
     "test:all": "npm run frontend:build && node --test",
     "check:phase1": "node bin/phase1-check.js",
@@ -29,6 +30,8 @@
     "standardwebhooks": "^1.0.0"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.6.3"
+    "@electric-sql/pglite": "^0.6.3",
+    "embedded-postgres": "^19.0.0-beta.20",
+    "playwright-core": "^1.66.1"
   }
 }

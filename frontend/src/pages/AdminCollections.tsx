@@ -57,7 +57,7 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
     setSubmitting(true);
     try {
       await api.start(selectedReport.id);
-      setToastMessage('Route started! Dustbin status marked as IN_PROGRESS.');
+      setToastMessage('Collection started.');
       setTimeout(() => setToastMessage(null), 3500);
     } catch (e) {
       alert(String(e));
@@ -78,9 +78,10 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
     try {
       setUploadingPhoto(true);
       const path = await api.uploadPhotoFile(photo, selectedReport.assignment_id);
+      setUploadingPhoto(false);
       await uploadProof(selectedReport.id, path, proofNotes);
       setToastMessage(
-        'Task COMPLETED! Dustbin cleaned. Completion notification dispatched to Citizen and Admin.',
+        'Proof uploaded. Waiting for verification.',
       );
       setTimeout(() => setToastMessage(null), 4500);
       setSelectedReport(null);

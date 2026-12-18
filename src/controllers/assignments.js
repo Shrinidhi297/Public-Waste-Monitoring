@@ -178,7 +178,13 @@ export async function createAssignment(req, res, next) {
           await client.query("INSERT INTO report_status_history(report_id,previous_status,new_status,changed_by,reason) VALUES ($1,'submitted','verified',$2,'Report validated for dispatch')",[report_id,assignedBy]);
           report.status='verified';
         }
-        if(report.status==='in_progress' && req.body.rejected_record_id){
+        if(req.body.replace_assignment_id){
+          if(report.status!=='assigned')throw Object.assign(Error('Only queued assignments can be replaced.'),{statusCode:409});
+          if(!trimmedNotes)throw Object.assign(Error('A reassignment reason is required.'),{statusCode:400});
+          const previous=await client.query("SELECT id FROM collection_assignments WHERE id::text=$1 AND report_id=$2 AND status='assigned' FOR UPDATE NOWAIT",[req.body.replace_assignment_id,report.id]);
+          if(!previous.rows.length)throw Object.assign(Error('Assignment changed. Refresh before rescheduling.'),{statusCode:409});
+          await client.query("UPDATE collection_assignments SET status='cancelled',updated_at=now() WHERE id=$1",[previous.rows[0].id]);
+        }else if(report.status==='in_progress' && req.body.rejected_record_id){
           const prior=await client.query(`SELECT c.id FROM collection_assignments a
             JOIN collection_records c ON c.assignment_id=a.id
             WHERE a.report_id=$1 AND c.verification_status='rejected' AND c.id::text=$2
@@ -340,7 +346,7 @@ export async function createAssignment(req, res, next) {
           report.status,
           'assigned',
           assignedBy,
-          trimmedNotes || `Assigned for collection dispatch (${assignment.assignment_code})`,
+          req.body.replace_assignment_id?'Collection rescheduled':trimmedNotes || `Assigned for collection dispatch (${assignment.assignment_code})`,
         ]);
       }
 
@@ -353,6 +359,7 @@ export async function createAssignment(req, res, next) {
       data: createdAssignment,
     });
   } catch (err) {
+    if (['55P03','40P01'].includes(err.code))return res.status(409).json({message:'Assignment is changing. Refresh and retry.'});
     if (err.code === '23505') {
       let message = 'A conflicting assignment already exists.';
       if (err.constraint?.includes('report')) {
@@ -781,6 +788,7 @@ export async function startAssignment(req, res, next) {
       data: updatedAssignment,
     });
   } catch (err) {
+    if(err.code==='23505')return res.status(409).json({message:'This vehicle or operator is already collecting another assignment.'});
     next(err);
   }
 }

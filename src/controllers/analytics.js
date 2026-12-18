@@ -94,8 +94,9 @@ export async function getOverviewAnalytics(req, res, next) {
       totalReports += row.count;
     }
 
-    const resolutionRate = totalReports > 0
-      ? Number(((counts.resolved / totalReports) * 100).toFixed(1))
+    const eligible=totalReports-(counts.rejected||0);
+    const resolutionRate = eligible > 0
+      ? Number(((counts.resolved / eligible) * 100).toFixed(1))
       : 0;
 
     // 2. Collection Records Summary
@@ -283,8 +284,8 @@ export async function getWardCleanliness(req, res, next) {
         COUNT(wr.id) FILTER (WHERE wr.is_escalated = TRUE)::int AS escalated_reports,
         COALESCE(AVG(rf.rating), 0)::numeric(3, 2) AS avg_feedback_rating
       FROM wards w
-      LEFT JOIN waste_reports wr ON w.id = wr.ward_id AND wr.deleted_at IS NULL
-      LEFT JOIN report_feedback rf ON wr.id = rf.report_id
+      LEFT JOIN waste_reports wr ON w.id = wr.ward_id AND wr.deleted_at IS NULL AND wr.status<>'rejected'
+      LEFT JOIN report_feedback rf ON wr.id = rf.report_id AND rf.cycle=wr.reopened_count AND wr.status='resolved'
     `;
     const params = [];
     if (scopedWardIds) {
@@ -302,17 +303,17 @@ export async function getWardCleanliness(req, res, next) {
       const feedback = parseFloat(row.avg_feedback_rating) || 0;
 
       // 1. Resolution rate score (0 - 40 points)
-      const resRate = total > 0 ? resolved / total : 1.0;
+      const resRate = total > 0 ? resolved / total : 0;
       const resScore = resRate * 40;
 
       // 2. SLA compliance score (0 - 30 points)
-      const slaRate = total > 0 ? (total - escalated) / total : 1.0;
+      const slaRate = total > 0 ? (total - escalated) / total : 0;
       const slaScore = Math.max(0, slaRate * 30);
 
-      // 3. Citizen satisfaction score (0 - 30 points). If no feedback yet, default to 24 (4/5 baseline).
-      const satScore = feedback > 0 ? (feedback / 5) * 30 : 24;
+      // 3. Citizen satisfaction score (0 - 30 points). Omit unmeasured satisfaction from the denominator.
+      const satScore = (feedback / 5) * 30;
 
-      const cleanlinessScore = Number((resScore + slaScore + satScore).toFixed(1));
+      const cleanlinessScore = Number(((resScore + slaScore + satScore) * 100 / (feedback ? 100 : 70)).toFixed(1));
 
       let grade = 'D';
       if (cleanlinessScore >= 90) grade = 'A';
@@ -327,9 +328,9 @@ export async function getWardCleanliness(req, res, next) {
         resolved_reports: resolved,
         active_reports: row.active_reports,
         escalated_reports: escalated,
-        avg_feedback_rating: feedback,
-        cleanliness_score: cleanlinessScore,
-        cleanliness_grade: grade,
+        avg_feedback_rating: feedback||null,
+        cleanliness_score: total ? cleanlinessScore : null,
+        cleanliness_grade: total ? grade : null,
       };
     });
 
@@ -390,7 +391,7 @@ export async function getPerformanceInsights(req, res, next) {
         COUNT(*) FILTER (WHERE status = 'resolved')::int AS resolved_count,
         COUNT(*) FILTER (WHERE is_escalated = TRUE)::int AS escalated_count,
         COALESCE(SUM(reopened_count), 0)::int AS total_reopened,
-        COALESCE(AVG(EXTRACT(EPOCH FROM (updated_at - created_at))/3600) FILTER (WHERE status = 'resolved'), 0)::numeric(10,2) AS avg_resolution_hours
+        COALESCE(AVG(EXTRACT(EPOCH FROM (resolved_at - created_at))/3600) FILTER (WHERE status = 'resolved'), 0)::numeric(10,2) AS avg_resolution_hours
       FROM waste_reports
       WHERE deleted_at IS NULL
     `;
@@ -431,7 +432,7 @@ export async function getPerformanceInsights(req, res, next) {
     let fbSql = `
       SELECT COALESCE(AVG(rf.rating), 0)::numeric(3,2) AS avg_rating
       FROM report_feedback rf
-      JOIN waste_reports wr ON rf.report_id = wr.id
+      JOIN waste_reports wr ON rf.report_id = wr.id AND rf.cycle=wr.reopened_count AND wr.status='resolved' AND wr.deleted_at IS NULL
     `;
     const fbParams = [];
     if (scopedWardIds) {
