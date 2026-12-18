@@ -1,3 +1,5 @@
+> Use [Phase 1 setup](../docs/PHASE1.md) for this branch. The frontend requires Express and Clerk.
+
 # 🌿 Public Waste Collection Monitoring — Civic Frontend
 
 A production-grade, accessible municipal frontend linking citizen waste reports, operational dispatches, photographic proof of collection, and administrative sign-offs into a single, verifiable audit chain.
@@ -54,8 +56,7 @@ Create or configure `.env` in the `frontend/` directory (see `.env.example`):
 | Variable | Description | Default / Example |
 | :--- | :--- | :--- |
 | `VITE_CLERK_PUBLISHABLE_KEY` | Clerk Publishable Key for JWT auth | `pk_test_sample_clerk_key` |
-| `VITE_API_BASE_URL` | Edge Functions / Express REST endpoint | `http://localhost:5000/api/v1` |
-| `VITE_FALLBACK_API_BASE_URL` | Optional local development fallback URL | `http://localhost:5000/api/v1` |
+| `VITE_API_BASE_URL` | Express REST endpoint | `http://localhost:5000/api/v1` |
 
 ---
 

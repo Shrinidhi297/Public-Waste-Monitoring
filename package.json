@@ -10,7 +10,8 @@
     "dev:frontend": "npm run dev --prefix frontend",
     "test": "node --test",
     "test:edge": "node --test tests/supabase*.test.js",
-    "test:all": "node --test",
+    "test:all": "npm run frontend:build && node --test",
+    "check:phase1": "node bin/phase1-check.js",
     "migrate": "node bin/migrate.js",
     "seed": "node bin/seed.js",
     "supabase": "supabase",
@@ -25,5 +26,8 @@
     "helmet": "^8.3.0",
     "pg": "^8.23.1",
     "standardwebhooks": "^1.0.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3"
   }
 }

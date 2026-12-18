@@ -1,3 +1,5 @@
+> **Phase 1 integration** — See [setup, database migration and acceptance checks](docs/PHASE1.md) first. The architecture and demo descriptions below predate this branch. Use Express for all portal operations. Do not deploy the legacy Edge writers or bootstrap SQL against the integrated database.
+
 <div align="center">
 
 # 🌿 Public Waste Collection Monitoring System
@@ -10,7 +12,6 @@
 [![Express.js](https://img.shields.io/badge/Express-5.x-000000?logo=express&logoColor=white)](https://expressjs.com/)
 [![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL%20%2B%20Edge%20%2B%20Realtime-3ECF8E?logo=supabase&logoColor=white)](https://supabase.com/)
 [![Clerk](https://img.shields.io/badge/Auth-Clerk%20JWT%20%2B%20Svix-6C47FF?logo=clerk&logoColor=white)](https://clerk.com/)
-[![Tests](https://img.shields.io/badge/Tests-457%20Passing-brightgreen?logo=node.js&logoColor=white)](#10-testing--quality-assurance)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ---
@@ -324,11 +325,8 @@ Edge microservices mirror backend capabilities in Deno/TypeScript:
    ```
 2. **Frontend `frontend/.env`**:
    ```ini
-   VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
-   VITE_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
    VITE_CLERK_PUBLISHABLE_KEY=pk_test_...
    VITE_API_BASE_URL=http://localhost:5000/api/v1
-   VITE_FALLBACK_API_BASE_URL=http://localhost:5000/api/v1
    ```
 
 ### Operational Commands
@@ -369,7 +367,7 @@ npm run frontend:build
 ```
 
 ### Verified Test Coverage Summary
-- **457 Total Passing Automated Tests** (`388` unit/integration tests across `75` suites + `69` Edge function tests across `16` suites) with **0 failures**.
+- Run `npm run test:all` after installing dependencies in both packages. The Edge suite is included.
 - **Security & Auth:** JWT validation, malformed/expired token rejection, inactive profile blocking, role escalation prevention, CORS allowlisting, rate limit enforcement, and secret redaction.
 - **Operational Workflows:** Report lifecycle state transitions, duplicate proximity detection, mandatory proof-photo checks, admin verification/rejection rollbacks, audit log immutability, SLA escalation dispatch, and SPA fallback serving (`src/app.js`).
 
@@ -412,7 +410,7 @@ Public-Waste-collection-Monitoring-System1/
 ├── supabase/
 │   ├── functions/                  # Deno Edge Functions (admin, assignments, categories, clerk-webhook, driver-*, reports, verification, wards, _shared)
 │   ├── migrations/                 # 20261125000000_remove_driver_and_supervisor_roles.sql
-│   └── schema_and_seed.sql         # All-in-one Supabase schema, RLS, Realtime & Storage bootstrap script
+│   └── schema_and_seed.sql         # Private bucket setup after root migrations
 ├── tests/                          # 75+ automated test suites (unit, integration, edge)
 ├── package.json                    # Scripts & backend dependencies
 └── README.md                       # Complete project report & documentation
