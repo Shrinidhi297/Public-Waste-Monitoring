@@ -24,14 +24,19 @@ import { LocationPickerMap } from '../components/LocationPickerMap';
 
 type IssueType = 'full' | 'overflowing' | 'damaged';
 
-const ISSUE_TYPES: { id: IssueType; label: string; icon: string; desc: string; priority: 'low' | 'medium' | 'high' | 'urgent'; category: string }[] = [
+const ISSUE_TYPES: {
+  id: IssueType;
+  label: string;
+  icon: string;
+  desc: string;
+  priority: 'low' | 'medium' | 'high' | 'urgent';
+}[] = [
   {
     id: 'full',
     label: 'Full Bin',
     icon: '🗑️',
     desc: 'At capacity, needs regular pickup',
     priority: 'medium',
-    category: 'cat-01',
   },
   {
     id: 'overflowing',
@@ -39,7 +44,6 @@ const ISSUE_TYPES: { id: IssueType; label: string; icon: string; desc: string; p
     icon: '⚠️',
     desc: 'Garbage spilling onto the street',
     priority: 'high',
-    category: 'cat-01',
   },
   {
     id: 'damaged',
@@ -47,30 +51,48 @@ const ISSUE_TYPES: { id: IssueType; label: string; icon: string; desc: string; p
     icon: '🛠️',
     desc: 'Broken lid, cracked, or overturned',
     priority: 'urgent',
-    category: 'cat-01',
   },
-];
-
-const SAMPLE_PHOTOS = [
-  { label: 'Overflowing curb bin', url: 'https://images.unsplash.com/photo-1530587191325-3db32d826c18?auto=format&fit=crop&w=600&q=80' },
-  { label: 'Full street container', url: 'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?auto=format&fit=crop&w=600&q=80' },
-  { label: 'Damaged receptacle', url: 'https://images.unsplash.com/photo-1584438784894-089d6a62b8fa?auto=format&fit=crop&w=600&q=80' },
 ];
 
 export function CitizenReport() {
   const [searchParams] = useSearchParams();
   const targetedBinId = searchParams.get('binId');
 
-  const { reports, categories, createReport } = useReports();
+  const { reports: authorizedReports, createReport } = useReports();
   const { userId } = useAuthRole();
 
+  const reports = authorizedReports.filter((r) => r.reporter_id === userId);
+  const draftKey = 'pwm_draft_' + userId;
+  const [draft] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(draftKey) || '{}') || {};
+    } catch {
+      return {};
+    }
+  });
+  const [wards, setWards] = useState<Awaited<ReturnType<typeof api.getWards>>>([]);
+  const [categories, setCategories] = useState<Awaited<ReturnType<typeof api.getCategories>>>([]);
+  const [ward, setWard] = useState<string>(draft.ward || '');
+  const [category, setCategory] = useState<string>(draft.category || '');
+  const [photo, setPhoto] = useState<File>();
+  const [requestKey, setRequestKey] = useState<string>(draft.key || crypto.randomUUID());
+  const [saved, setSaved] = useState(!!draft.key);
+  useEffect(() => {
+    Promise.all([api.getWards(), api.getCategories()])
+      .then(([w, c]) => {
+        setWards(w);
+        setCategories(c);
+      })
+      .catch(() => alert('Ward and category lists unavailable. Reload to retry.'));
+  }, []);
   // Simple Form State
-  const [selectedIssue, setSelectedIssue] = useState<IssueType>('overflowing');
-  const [address, setAddress] = useState('Market Square, East Promenade');
-  const [latitude, setLatitude] = useState(12.9716);
-  const [longitude, setLongitude] = useState(77.5946);
-  const [description, setDescription] = useState('');
-  const [photoUrl, setPhotoUrl] = useState(SAMPLE_PHOTOS[0].url);
+  const [selectedIssue, setSelectedIssue] = useState<IssueType>(draft.issue || 'overflowing');
+  const [address, setAddress] = useState<string>(draft.address || '');
+  const [pinned, setPinned] = useState<boolean>(!!draft.pinned);
+  const [latitude, setLatitude] = useState<number>(draft.latitude ?? 12.9716);
+  const [longitude, setLongitude] = useState<number>(draft.longitude ?? 77.5946);
+  const [description, setDescription] = useState<string>(draft.description || '');
+  const [photoUrl, setPhotoUrl] = useState('');
 
   const [showMap, setShowMap] = useState(false);
   const [locating, setLocating] = useState(false);
@@ -80,18 +102,36 @@ export function CitizenReport() {
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
-  const handleCustomPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingPhoto(true);
-    try {
-      const publicUrl = await api.uploadPhotoFile(file);
-      setPhotoUrl(publicUrl);
-    } finally {
-      setUploadingPhoto(false);
+  useEffect(() => {
+    if (!photo) {
+      setPhotoUrl('');
+      return;
     }
-  };
-
+    const url = URL.createObjectURL(photo);
+    setPhotoUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
+  function saveDraft() {
+    try {
+      localStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          ward,
+          category,
+          description,
+          pinned,
+          latitude,
+          longitude,
+          address,
+          issue: selectedIssue,
+          key: requestKey,
+        }),
+      );
+      setSaved(true);
+    } catch {
+      alert('Unable to save a draft on this device.');
+    }
+  }
   // If redirected from 3D board with a specific bin
   useEffect(() => {
     if (targetedBinId) {
@@ -114,13 +154,14 @@ export function CitizenReport() {
       async (pos) => {
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
+        setPinned(true);
         setLatitude(lat);
         setLongitude(lng);
 
         try {
           const res = await fetch(
             `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
-            { headers: { Accept: 'application/json' } }
+            { headers: { Accept: 'application/json' } },
           );
           if (res.ok) {
             const data = await res.json();
@@ -142,31 +183,60 @@ export function CitizenReport() {
       },
       () => {
         setLocating(false);
-        setLocationStatus('Could not access device location. Please enter street address.');
+        setLocationStatus('Could not access device location. Select a point on the map.');
       },
-      { timeout: 10000, enableHighAccuracy: true }
+      { timeout: 10000, enableHighAccuracy: true },
     );
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!pinned) {
+      setShowMap(true);
+      alert('Select the location on the map or use GPS.');
+      return;
+    }
+    if (!photo || !ward || !category || !address.trim()) {
+      alert('Choose a ward, category, address and photo.');
+      return;
+    }
+    saveDraft();
+    if (!navigator.onLine) {
+      alert('Offline. Your report has not been submitted. Retry when connected.');
+      return;
+    }
     setSubmitting(true);
 
     const issueConfig = ISSUE_TYPES.find((i) => i.id === selectedIssue) || ISSUE_TYPES[0];
     const finalDescription = description.trim() || `${issueConfig.label}: ${issueConfig.desc} at ${address}`;
 
     try {
+      const duplicate = await api.duplicate({ latitude, longitude, category_id: category });
+      if (
+        duplicate.is_duplicate &&
+        !confirm('There is already a nearby report. Continue with this submission?')
+      )
+        return;
+      setUploadingPhoto(true);
+      const path = await api.uploadPhotoFile(photo);
       await createReport({
-        category_id: categories[0]?.id || 'cat-01',
+        idempotency_key: requestKey,
+        ward_id: ward,
+        category_id: category,
         latitude,
         longitude,
         address_description: address,
         description: finalDescription,
-        photo_url: photoUrl,
+        photo_url: path,
         priority: issueConfig.priority,
-        reporter_id: userId,
       });
 
+      try {
+        localStorage.removeItem(draftKey);
+      } catch {}
+      setSaved(false);
+      setPhoto(undefined);
+      setRequestKey(crypto.randomUUID());
       setDescription('');
       playDongSound();
       setToastMessage(PREDEFINED_MESSAGES.reportSubmitted);
@@ -175,11 +245,19 @@ export function CitizenReport() {
       alert(err.message || 'Failed to submit report. Please check your connection.');
     } finally {
       setSubmitting(false);
+      setUploadingPhoto(false);
     }
   };
 
   // Helper for human-friendly report status
   const getStatusDisplay = (report: any) => {
+    if (report.status === 'rejected' || report.verification_status === 'rejected')
+      return {
+        label: report.status === 'rejected' ? 'Report rejected' : 'Recollection required',
+        desc: report.verification_notes || 'See report history.',
+        color: 'text-red-500',
+        dot: 'bg-red-500',
+      };
     switch (report.ui_state) {
       case 'Reported':
         return {
@@ -253,6 +331,45 @@ export function CitizenReport() {
             onSubmit={handleSubmit}
             className="p-4 xs:p-5 sm:p-7 rounded-2xl sm:rounded-3xl glass-panel border border-line shadow-xl bg-panel/90 space-y-5 sm:space-y-6"
           >
+            {saved && (
+              <p role="status">
+                Draft saved on this device. Submission unconfirmed. Reattach the photo after reloading.
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <label>
+                Ward
+                <select
+                  required
+                  className="block w-full bg-panel p-2"
+                  value={ward}
+                  onChange={(e) => setWard(e.target.value)}
+                >
+                  <option value="">Choose ward</option>
+                  {wards.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Category
+                <select
+                  required
+                  className="block w-full bg-panel p-2"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                >
+                  <option value="">Choose category</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
             {/* Step 1: Issue Type */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -290,7 +407,10 @@ export function CitizenReport() {
             {/* Step 2: Location */}
             <div className="space-y-3 pt-2 border-t border-line/60">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <label htmlFor="addressInput" className="text-xs font-bold uppercase tracking-wider text-muted">
+                <label
+                  htmlFor="addressInput"
+                  className="text-xs font-bold uppercase tracking-wider text-muted"
+                >
                   Step 2: Where is the dustbin?
                 </label>
                 <button
@@ -299,7 +419,11 @@ export function CitizenReport() {
                   disabled={locating}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-full text-xs font-bold bg-accent/20 hover:bg-accent/30 text-accent border border-accent/40 transition-colors cursor-pointer"
                 >
-                  {locating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Navigation className="w-3.5 h-3.5" />}
+                  {locating ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Navigation className="w-3.5 h-3.5" />
+                  )}
                   <span>Detect My Location</span>
                 </button>
               </div>
@@ -341,6 +465,8 @@ export function CitizenReport() {
                       latitude={latitude}
                       longitude={longitude}
                       onLocationChange={(newLat, newLng) => {
+                        setPinned(true);
+                        setLocationStatus('Map location selected');
                         setLatitude(newLat);
                         setLongitude(newLng);
                       }}
@@ -352,46 +478,22 @@ export function CitizenReport() {
               </div>
             </div>
 
-            {/* Step 3: Photo & Notes (Optional) */}
+            {/* Step 3: Photo and notes */}
             <div className="space-y-3 pt-2 border-t border-line/60">
               <label className="block text-xs font-bold uppercase tracking-wider text-muted">
-                Step 3: Photo & Details (Optional)
+                Step 3: Photo and details
               </label>
 
-              {/* Sample Photo selector */}
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <span className="text-[11px] text-muted font-medium">Quick sample or upload your own:</span>
-                  <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline cursor-pointer py-1">
-                    <Upload className="w-3 h-3" />
-                    <span>{uploadingPhoto ? 'Uploading to Supabase...' : 'Upload device photo'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={handleCustomPhotoUpload}
-                      disabled={uploadingPhoto}
-                    />
-                  </label>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {SAMPLE_PHOTOS.map((photo, idx) => (
-                    <button
-                      type="button"
-                      key={idx}
-                      onClick={() => setPhotoUrl(photo.url)}
-                      className={`text-xs px-3 py-2 sm:py-1.5 rounded-xl border transition-all cursor-pointer ${
-                        photoUrl === photo.url
-                          ? 'border-accent bg-accent/20 text-accent font-bold'
-                          : 'border-line bg-glass text-muted hover:text-ink'
-                      }`}
-                    >
-                      {photo.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
+              <input
+                type="file"
+                key={requestKey}
+                accept="image/jpeg,image/png,image/webp"
+                disabled={submitting}
+                onChange={(e) => setPhoto(e.target.files?.[0])}
+              />
+              <button type="button" className="text-accent underline" onClick={saveDraft}>
+                Save draft
+              </button>
               {/* Photo preview */}
               {photoUrl && (
                 <div className="relative w-full h-36 rounded-2xl overflow-hidden border border-line bg-bg/50">
@@ -461,7 +563,9 @@ export function CitizenReport() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className={`w-2 h-2 rounded-full ${status.dot}`} />
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${status.color}`}>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${status.color}`}
+                        >
                           {status.label}
                         </span>
                         <span className="text-[10px] font-mono text-muted">{report.report_number}</span>
@@ -487,9 +591,44 @@ export function CitizenReport() {
                         <strong className="text-ink">Status details:</strong> {status.desc}
                       </p>
 
+                      {report.status === 'resolved' && (
+                        <div className="flex gap-4" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            className="underline"
+                            onClick={async () => {
+                              const rating = prompt('Rate this collection from 1 to 5');
+                              if (rating)
+                                try {
+                                  await api.feedback(report.id, Number(rating));
+                                  alert('Feedback saved.');
+                                } catch (e) {
+                                  alert(String(e));
+                                }
+                            }}
+                          >
+                            Rate collection
+                          </button>
+                          <button
+                            className="underline"
+                            onClick={async () => {
+                              const reason = prompt('Why does this report need reopening?');
+                              if (reason?.trim())
+                                try {
+                                  await api.reopen(report.id, reason);
+                                } catch (e) {
+                                  alert(String(e));
+                                }
+                            }}
+                          >
+                            Reopen report
+                          </button>
+                        </div>
+                      )}
                       {report.photo_url && (
                         <div>
-                          <span className="text-[11px] font-semibold text-muted block mb-1">Citizen photo proof:</span>
+                          <span className="text-[11px] font-semibold text-muted block mb-1">
+                            Citizen photo proof:
+                          </span>
                           <img
                             src={report.photo_url}
                             alt="Report Proof"
@@ -501,7 +640,9 @@ export function CitizenReport() {
                       {report.proof_photo_url && (
                         <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
                           <span className="text-[11px] font-bold text-emerald-400 block mb-1">
-                            Cleaned pickup photo (from Driver):
+                            {report.verification_status === 'rejected'
+                              ? 'Rejected evidence'
+                              : 'Cleanup photo'}
                           </span>
                           <img
                             src={report.proof_photo_url}

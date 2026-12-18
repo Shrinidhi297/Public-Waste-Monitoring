@@ -25,12 +25,21 @@ import { AdminVerification } from './AdminVerification';
 import { AdminCollections } from './AdminCollections';
 
 export function AdminPortal() {
-  const { reports, assignToDriver, verifyCollection, deleteReport } = useReports();
+  const { reports, deleteReport } = useReports();
   const { userName, userEmail, role } = useAuthRole();
 
+  const [options, setOptions] = useState<Awaited<ReturnType<typeof api.options>>>();
+  React.useEffect(() => {
+    api
+      .options()
+      .then(setOptions)
+      .catch((e) => alert(String(e)));
+  }, []);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [activeTab, setActiveTab] = useState<'reports' | 'verification' | 'collections' | 'personnel' | 'fleet'>('reports');
+  const [activeTab, setActiveTab] = useState<
+    'reports' | 'verification' | 'collections' | 'personnel' | 'fleet'
+  >('reports');
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -38,7 +47,8 @@ export function AdminPortal() {
   const handleRefreshReports = async () => {
     setRefreshing(true);
     try {
-      await api.refreshReports();
+      await api.refreshReports().catch((e) => alert(String(e)));
+      setOptions(await api.options().catch(() => undefined));
     } finally {
       setRefreshing(false);
     }
@@ -46,7 +56,9 @@ export function AdminPortal() {
 
   // Global filter across all reports (single unified Admin scope)
   const filteredReports = reports.filter((report) => {
-    const matchesStatus = statusFilter === 'all' || report.ui_state === statusFilter;
+    const matchesStatus =
+      statusFilter === 'all' ||
+      (report.status === 'rejected' ? 'Rejected' : report.ui_state) === statusFilter;
     const matchesSearch =
       searchQuery === '' ||
       report.report_number.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -60,30 +72,24 @@ export function AdminPortal() {
   const verifiedCount = reports.filter((r) => r.ui_state === 'Verified').length;
   const proofCount = reports.filter((r) => r.ui_state === 'Proof uploaded').length;
   const assignedCount = reports.filter((r) => r.ui_state === 'Assigned').length;
-  const reportedCount = reports.filter((r) => r.ui_state === 'Reported').length;
+  const reportedCount = reports.filter((r) => r.status !== 'rejected' && r.ui_state === 'Reported').length;
   const resolutionRate = totalReports > 0 ? Math.round((verifiedCount / totalReports) * 100) : 100;
 
-  const handleAdminVerify = async (reportId: string, reportNumber: string) => {
-    setProcessingId(reportId);
-    try {
-      await verifyCollection(reportId, 'Admin Executive Clearance: Verified through central municipal audit.');
-      setToastMessage(`Report ${reportNumber} verified and certified clean by Admin.`);
-      setTimeout(() => setToastMessage(null), 4000);
-    } catch (err: any) {
-      alert(err.message || 'Failed to verify report.');
-    } finally {
-      setProcessingId(null);
-    }
+  const [reviewId, setReviewId] = useState('');
+  const handleAdminVerify = (id: string) => {
+    setReviewId(id);
+    setActiveTab('verification');
   };
-
   const handleAdminDelete = async (reportId: string, reportNumber: string) => {
-    if (!confirm(`Are you sure you want to permanently delete report ${reportNumber}? This action is irreversible.`)) {
+    if (
+      !confirm(`Are you sure you want to archive report ${reportNumber}? It will leave the active board.`)
+    ) {
       return;
     }
     setProcessingId(reportId);
     try {
       await deleteReport(reportId);
-      setToastMessage(`Report ${reportNumber} permanently purged from municipal database.`);
+      setToastMessage(`Report ${reportNumber} archived.`);
       setTimeout(() => setToastMessage(null), 4000);
     } catch (err: any) {
       alert(err.message || 'Failed to delete report.');
@@ -121,7 +127,8 @@ export function AdminPortal() {
                 Admin Operations & Governance Portal
               </h1>
               <p className="text-xs sm:text-sm text-muted">
-                Executive oversight across all municipal operations, driver fleet dispatches, and verification audits.
+                Executive oversight across all municipal operations, driver fleet dispatches, and verification
+                audits.
               </p>
             </div>
           </div>
@@ -206,7 +213,9 @@ export function AdminPortal() {
           <span className="text-[10px] text-muted">All municipal reports</span>
         </div>
         <div className="p-4 rounded-2xl glass-panel border border-amber-500/30 bg-amber-500/5 space-y-1">
-          <span className="text-[11px] font-medium text-amber-400 uppercase tracking-wider">Pending Pickup</span>
+          <span className="text-[11px] font-medium text-amber-400 uppercase tracking-wider">
+            Pending Pickup
+          </span>
           <div className="font-headline font-extrabold text-2xl text-amber-400">{reportedCount}</div>
           <span className="text-[10px] text-muted">Awaiting driver dispatch</span>
         </div>
@@ -216,12 +225,16 @@ export function AdminPortal() {
           <span className="text-[10px] text-muted">Drivers on route</span>
         </div>
         <div className="p-4 rounded-2xl glass-panel border border-purple-500/30 bg-purple-500/5 space-y-1">
-          <span className="text-[11px] font-medium text-purple-400 uppercase tracking-wider">Awaiting Audit</span>
+          <span className="text-[11px] font-medium text-purple-400 uppercase tracking-wider">
+            Awaiting Audit
+          </span>
           <div className="font-headline font-extrabold text-2xl text-purple-400">{proofCount}</div>
           <span className="text-[10px] text-muted">Photo proof submitted</span>
         </div>
         <div className="p-4 rounded-2xl glass-panel border border-emerald-500/30 bg-emerald-500/5 space-y-1">
-          <span className="text-[11px] font-medium text-emerald-400 uppercase tracking-wider">Verified Clean</span>
+          <span className="text-[11px] font-medium text-emerald-400 uppercase tracking-wider">
+            Verified Clean
+          </span>
           <div className="font-headline font-extrabold text-2xl text-emerald-400">{verifiedCount}</div>
           <span className="text-[10px] text-muted">Audited & certified</span>
         </div>
@@ -264,6 +277,7 @@ export function AdminPortal() {
                   <option value="Assigned">Assigned</option>
                   <option value="Proof uploaded">Proof Uploaded</option>
                   <option value="Verified">Verified</option>
+                  <option value="Rejected">Rejected</option>
                 </select>
               </div>
 
@@ -288,13 +302,15 @@ export function AdminPortal() {
               </div>
             ) : (
               filteredReports.map((report) => (
-                <div
-                  key={report.id}
-                  className="p-4 rounded-2xl border border-line bg-glass/40 space-y-3"
-                >
+                <div key={report.id} className="p-4 rounded-2xl border border-line bg-glass/40 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono font-bold text-xs text-ink">{report.report_number}</span>
-                    <StateChip state={report.ui_state} size="sm" />
+                    {report.verification_status === 'rejected' ? 'Recollection required' : null}
+                    {report.status === 'rejected' ? (
+                      'Rejected'
+                    ) : (
+                      <StateChip state={report.ui_state} size="sm" />
+                    )}
                   </div>
 
                   <div className="space-y-0.5">
@@ -308,23 +324,23 @@ export function AdminPortal() {
                       <span className="truncate">{report.driver_name || 'Unassigned'}</span>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {report.ui_state !== 'Verified' && (
+                      {report.ui_state === 'Proof uploaded' && (
                         <button
-                          onClick={() => handleAdminVerify(report.id, report.report_number)}
+                          onClick={() => handleAdminVerify(report.id)}
                           disabled={processingId === report.id}
                           className="px-3 py-1.5 min-h-[34px] rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/25 text-[11px] font-semibold transition-colors disabled:opacity-50"
-                          title="Force verify cleanup"
+                          title="Review cleanup evidence"
                         >
-                          Verify
+                          Review
                         </button>
                       )}
                       <button
                         onClick={() => handleAdminDelete(report.id, report.report_number)}
                         disabled={processingId === report.id}
                         className="px-3 py-1.5 min-h-[34px] rounded-lg bg-red-500/15 border border-red-500/30 text-red-400 hover:bg-red-500/25 text-[11px] font-semibold transition-colors disabled:opacity-50"
-                        title="Purge report"
+                        title="Archive report"
                       >
-                        Delete
+                        Archive
                       </button>
                     </div>
                   </div>
@@ -355,15 +371,14 @@ export function AdminPortal() {
                 ) : (
                   filteredReports.map((report) => (
                     <tr key={report.id} className="hover:bg-glass/50 transition-colors">
-                      <td className="py-3 px-4 font-mono font-bold text-ink">
-                        {report.report_number}
-                      </td>
+                      <td className="py-3 px-4 font-mono font-bold text-ink">{report.report_number}</td>
                       <td className="py-3 px-4 max-w-xs">
                         <div className="font-semibold text-ink truncate">{report.address_description}</div>
                         <div className="text-[11px] text-muted truncate">{report.description}</div>
                       </td>
                       <td className="py-3 px-4">
-                        <StateChip state={report.ui_state} />
+                        {report.verification_status === 'rejected' ? 'Recollection required' : null}
+                        {report.status === 'rejected' ? 'Rejected' : <StateChip state={report.ui_state} />}
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-1.5 text-muted">
@@ -372,23 +387,23 @@ export function AdminPortal() {
                         </div>
                       </td>
                       <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-                        {report.ui_state !== 'Verified' && (
+                        {report.ui_state === 'Proof uploaded' && (
                           <button
-                            onClick={() => handleAdminVerify(report.id, report.report_number)}
+                            onClick={() => handleAdminVerify(report.id)}
                             disabled={processingId === report.id}
                             className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/25 text-[11px] font-semibold transition-colors disabled:opacity-50"
-                            title="Force verify cleanup"
+                            title="Review cleanup evidence"
                           >
-                            Verify
+                            Review
                           </button>
                         )}
                         <button
                           onClick={() => handleAdminDelete(report.id, report.report_number)}
                           disabled={processingId === report.id}
                           className="px-2.5 py-1 rounded-lg bg-red-500/15 border border-red-500/30 text-red-400 hover:bg-red-500/25 text-[11px] font-semibold transition-colors disabled:opacity-50"
-                          title="Purge report"
+                          title="Archive report"
                         >
-                          Delete
+                          Archive
                         </button>
                       </td>
                     </tr>
@@ -403,7 +418,7 @@ export function AdminPortal() {
       {/* TAB 2: VERIFICATION & AUDIT QUEUE (MERGED FROM SUPERVISOR) */}
       {activeTab === 'verification' && (
         <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl glass-panel border border-line shadow-xl">
-          <AdminVerification embedded />
+          <AdminVerification embedded initialId={reviewId} />
         </div>
       )}
 
@@ -415,107 +430,20 @@ export function AdminPortal() {
       )}
 
       {/* TAB 4: RBAC & USER ROLES */}
-      {activeTab === 'personnel' && (
-        <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl glass-panel border border-line shadow-xl space-y-6">
-          <div className="space-y-1">
-            <h2 className="font-headline font-bold text-lg text-ink">Role-Based Access Control Architecture</h2>
-            <p className="text-xs text-muted">
-              Consolidated RBAC model: Citizen reporting and Municipal Administrative control across all sectors.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-5 rounded-2xl glass-card border border-accent/40 space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-accent/15 text-accent flex items-center justify-center">
-                <User className="w-5 h-5" />
-              </div>
-              <h3 className="font-headline font-bold text-base text-ink">1. Citizen</h3>
-              <p className="text-xs text-muted leading-relaxed">
-                Report unserviced or overflowing dustbins with on-site geolocation, attach photos, track real-time cleanup progress, and receive completion notifications.
-              </p>
-              <div className="text-[11px] font-mono text-accent">Access: /report</div>
-            </div>
-
-            <div className="p-5 rounded-2xl glass-card border border-amber-500/40 bg-amber-500/5 space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center">
-                <ShieldAlert className="w-5 h-5" />
-              </div>
-              <h3 className="font-headline font-bold text-base text-ink">2. Municipal Administrator</h3>
-              <p className="text-xs text-muted leading-relaxed">
-                Universal municipal authority: manage and execute collection routes, submit before/after photo evidence, verify and audit collections, allocate vehicles, and govern system roles.
-              </p>
-              <div className="text-[11px] font-mono text-amber-400">Access: /admin & Universal Master Control</div>
-            </div>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-glass border border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <span className="text-xs font-bold text-ink">Super Administrator Identity Assigned</span>
-              <p className="text-[11px] text-muted">
-                <code>sngangur123@gmail.com</code> is registered as the permanent Master Administrator in Clerk.
-              </p>
-            </div>
-            <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
-              Active Privilege: Admin
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 5: MUNICIPAL TELEMETRY & FLEET */}
-      {activeTab === 'fleet' && (
-        <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl glass-panel border border-line shadow-xl space-y-6">
-          <div className="space-y-1">
-            <h2 className="font-headline font-bold text-lg text-ink">Municipal Fleet & Infrastructure Telemetry</h2>
-            <p className="text-xs text-muted">Real-time status of municipal collection vehicles and depot storage.</p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <div className="p-4 rounded-2xl glass-card border border-line space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-ink">Compactor Truck #04</span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-blue-500/15 text-blue-400 border border-blue-500/30">
-                  On Route
-                </span>
-              </div>
-              <div className="text-xs text-muted space-y-1">
-                <div>Driver: <strong className="text-ink">Rajesh M.</strong></div>
-                <div>Zone: <strong className="text-ink">North Quarter</strong></div>
-                <div>Capacity: <strong className="text-ink">68% Full</strong></div>
-              </div>
-            </div>
-
-            <div className="p-4 rounded-2xl glass-card border border-line space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-ink">Route Truck #07</span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-blue-500/15 text-blue-400 border border-blue-500/30">
-                  On Route
-                </span>
-              </div>
-              <div className="text-xs text-muted space-y-1">
-                <div>Driver: <strong className="text-ink">Kiran P.</strong></div>
-                <div>Zone: <strong className="text-ink">Commercial Hub</strong></div>
-                <div>Capacity: <strong className="text-ink">42% Full</strong></div>
-              </div>
-            </div>
-
-            <div className="p-4 rounded-2xl glass-card border border-line space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-ink">Mini Tipper #02</span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                  Depot Standby
-                </span>
-              </div>
-              <div className="text-xs text-muted space-y-1">
-                <div>Driver: <strong className="text-ink">Farhan S.</strong></div>
-                <div>Sector: <strong className="text-ink">Central Depot</strong></div>
-                <div>Capacity: <strong className="text-ink">Empty (0%)</strong></div>
-              </div>
-            </div>
-          </div>
-        </div>
+      {(activeTab === 'personnel' || activeTab === 'fleet') && (
+        <section className="glass-panel rounded-2xl p-6 space-y-3">
+          <h2 className="font-bold">
+            {activeTab === 'personnel' ? 'Active collection operators' : 'Available vehicles'}
+          </h2>
+          {!options
+            ? 'Loading…'
+            : activeTab === 'personnel'
+              ? options.operators.map((o) => <p key={o.id}>{o.full_name}</p>)
+              : options.vehicles.length
+                ? options.vehicles.map((v) => <p key={v.id}>{v.vehicle_number}</p>)
+                : 'No vehicles available.'}
+        </section>
       )}
     </div>
   );
 }
-

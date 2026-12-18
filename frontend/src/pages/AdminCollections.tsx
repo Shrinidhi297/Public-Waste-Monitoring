@@ -11,87 +11,95 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
   const { userName } = useAuthRole();
 
   const allReports = reports;
-  const assignedStops = allReports.filter((r) => r.ui_state === 'Assigned');
-  const completedStops = allReports.filter((r) => r.ui_state === 'Proof uploaded' || r.ui_state === 'Verified');
+  const assignedStops = allReports.filter(
+    (r) => r.assignment_status === 'assigned' || r.assignment_status === 'in_progress',
+  );
+  const completedStops = allReports.filter(
+    (r) => r.ui_state === 'Proof uploaded' || r.ui_state === 'Verified',
+  );
 
-  const [selectedReport, setSelectedReport] = useState<WasteReport | null>(assignedStops[0] || allReports[0] || null);
+  const [selectedReport, setSelectedReport] = useState<WasteReport | null>(assignedStops[0] || null);
 
   useEffect(() => {
     if (!selectedReport) {
-      const initial = assignedStops[0] || allReports[0] || null;
+      const initial = assignedStops[0] || null;
       if (initial) setSelectedReport(initial);
     } else {
-      const fresh = allReports.find((r) => r.id === selectedReport.id);
-      if (fresh && fresh !== selectedReport) {
+      const fresh = assignedStops.find((r) => r.id === selectedReport.id);
+      if (!fresh) setSelectedReport(assignedStops[0] || null);
+      else if (fresh !== selectedReport) {
         setSelectedReport(fresh);
       }
     }
   }, [allReports]);
-  const [proofPhoto, setProofPhoto] = useState<string>('https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?auto=format&fit=crop&w=600&q=80');
-  const [proofNotes, setProofNotes] = useState<string>('Emptied 240L receptacle and swept perimeter pavement clean.');
+  const [photo, setPhoto] = useState<File>();
+  const [proofPhoto, setProofPhoto] = useState('');
+  const [proofNotes, setProofNotes] = useState('');
+  useEffect(() => {
+    setPhoto(undefined);
+    setProofNotes('');
+  }, [selectedReport?.assignment_id]);
+  useEffect(() => {
+    if (!photo) {
+      setProofPhoto('');
+      return;
+    }
+    const preview = URL.createObjectURL(photo);
+    setProofPhoto(preview);
+    return () => URL.revokeObjectURL(preview);
+  }, [photo]);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [uploadingPhoto, setUploadingPhoto] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const sampleProofs = [
-    'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?auto=format&fit=crop&w=600&q=80',
-    'https://images.unsplash.com/photo-1584438784894-089d6a62b8fa?auto=format&fit=crop&w=600&q=80',
-    'https://images.unsplash.com/photo-1503596476-1c12a8ba09a9?auto=format&fit=crop&w=600&q=80',
-  ];
-
-  const handleCycleSamplePhoto = () => {
-    const currentIndex = sampleProofs.indexOf(proofPhoto);
-    const nextIndex = (currentIndex + 1) % sampleProofs.length;
-    setProofPhoto(sampleProofs[nextIndex]);
-  };
-
-  const handleCustomProofUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingPhoto(true);
-    try {
-      const url = await api.uploadPhotoFile(file);
-      setProofPhoto(url);
-    } finally {
-      setUploadingPhoto(false);
-    }
-  };
 
   const handleStartRoute = async () => {
     if (!selectedReport) return;
     setSubmitting(true);
     try {
-      selectedReport.status = 'in_progress';
-      selectedReport.ui_state = 'Assigned';
+      await api.start(selectedReport.id);
       setToastMessage('Route started! Dustbin status marked as IN_PROGRESS.');
       setTimeout(() => setToastMessage(null), 3500);
+    } catch (e) {
+      alert(String(e));
     } finally {
       setSubmitting(false);
+      setUploadingPhoto(false);
     }
   };
 
   const handleSubmitProof = async () => {
     if (!selectedReport) return;
-    if (!proofPhoto) {
+    if (!photo || !selectedReport.assignment_id) {
       alert('Mandatory photo missing. You cannot complete a stop without photographic proof of work.');
       return;
     }
 
     setSubmitting(true);
     try {
-      await uploadProof(selectedReport.id, proofPhoto, proofNotes);
-      setToastMessage('Task COMPLETED! Dustbin cleaned. Completion notification dispatched to Citizen and Admin.');
+      setUploadingPhoto(true);
+      const path = await api.uploadPhotoFile(photo, selectedReport.assignment_id);
+      await uploadProof(selectedReport.id, path, proofNotes);
+      setToastMessage(
+        'Task COMPLETED! Dustbin cleaned. Completion notification dispatched to Citizen and Admin.',
+      );
       setTimeout(() => setToastMessage(null), 4500);
       setSelectedReport(null);
     } catch (err: any) {
       alert(err.message || 'Failed to submit proof.');
     } finally {
       setSubmitting(false);
+      setUploadingPhoto(false);
     }
   };
 
   return (
-    <div className={embedded ? "space-y-6 pointer-events-auto" : "relative z-10 min-h-screen min-h-[100dvh] pt-20 xs:pt-24 sm:pt-28 pb-[max(4rem,calc(env(safe-area-inset-bottom)+2rem))] px-3.5 xs:px-4 sm:px-6 max-w-7xl 3xl:max-w-[1440px] mx-auto space-y-6 pointer-events-auto"}>
+    <div
+      className={
+        embedded
+          ? 'space-y-6 pointer-events-auto'
+          : 'relative z-10 min-h-screen min-h-[100dvh] pt-20 xs:pt-24 sm:pt-28 pb-[max(4rem,calc(env(safe-area-inset-bottom)+2rem))] px-3.5 xs:px-4 sm:px-6 max-w-7xl 3xl:max-w-[1440px] mx-auto space-y-6 pointer-events-auto'
+      }
+    >
       {/* Toast feedback */}
       {toastMessage && (
         <div
@@ -113,9 +121,7 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
             <h1 className="font-headline font-extrabold text-lg sm:text-xl text-ink">
               Collection operations
             </h1>
-            <p className="text-xs text-muted">
-              {userName} — Global Municipal Collection Operations
-            </p>
+            <p className="text-xs text-muted">{userName} — Global Municipal Collection Operations</p>
           </div>
         </div>
 
@@ -125,7 +131,9 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
             <span className="text-[11px] text-muted">Pending stops</span>
           </div>
           <div className="p-2 px-3 rounded-full border border-line bg-glass text-center flex-1 sm:flex-initial">
-            <span className="block font-mono font-bold text-state-proof text-sm">{completedStops.length}</span>
+            <span className="block font-mono font-bold text-state-proof text-sm">
+              {completedStops.length}
+            </span>
             <span className="text-[11px] text-muted">Submitted today</span>
           </div>
         </div>
@@ -134,16 +142,12 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
         {/* Left Column: Assigned Stops List (5 cols) */}
         <div className="lg:col-span-5 space-y-4">
-          <h2 className="font-headline font-bold text-lg text-ink">
-            Assigned collection stops
-          </h2>
+          <h2 className="font-headline font-bold text-lg text-ink">Assigned collection stops</h2>
 
           {assignedStops.length === 0 ? (
             <div className="p-8 text-center rounded-panel border border-line glass-panel space-y-2">
               <CheckCircle2 className="w-8 h-8 text-state-proof mx-auto" />
-              <h3 className="font-headline font-bold text-base text-ink">
-                All assigned stops cleared
-              </h3>
+              <h3 className="font-headline font-bold text-base text-ink">All assigned stops cleared</h3>
               <p className="text-xs text-muted">
                 No outstanding collections. Assign a reported stop in Verification.
               </p>
@@ -164,20 +168,14 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
                     }`}
                   >
                     <div className="flex items-center justify-between mb-2">
-                      <span className="font-mono text-xs font-bold text-ink">
-                        {stop.report_number}
-                      </span>
+                      <span className="font-mono text-xs font-bold text-ink">{stop.report_number}</span>
                       <StateChip state={stop.ui_state} size="sm" />
                     </div>
                     <div className="flex items-start gap-2 mb-2">
                       <MapPin className="w-3.5 h-3.5 text-accent mt-0.5 flex-shrink-0" />
-                      <p className="text-xs font-semibold text-ink">
-                        {stop.address_description}
-                      </p>
+                      <p className="text-xs font-semibold text-ink">{stop.address_description}</p>
                     </div>
-                    <p className="text-xs text-muted line-clamp-2">
-                      {stop.description}
-                    </p>
+                    <p className="text-xs text-muted line-clamp-2">{stop.description}</p>
                   </div>
                 );
               })}
@@ -192,9 +190,7 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">
                 <div>
                   <span className="font-mono text-xs text-muted">Current stop</span>
-                  <h3 className="font-headline font-bold text-xl text-ink">
-                    {selectedReport.report_number}
-                  </h3>
+                  <h3 className="font-headline font-bold text-xl text-ink">{selectedReport.report_number}</h3>
                 </div>
                 <StateChip state={selectedReport.ui_state} />
               </div>
@@ -223,27 +219,22 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
                         <span>{uploadingPhoto ? 'Uploading...' : 'Upload photo'}</span>
                         <input
                           type="file"
-                          accept="image/*"
+                          accept="image/jpeg,image/png,image/webp"
                           className="hidden"
-                          onChange={handleCustomProofUpload}
+                          key={selectedReport.assignment_id}
+                          onChange={(e) => setPhoto(e.target.files?.[0])}
                           disabled={uploadingPhoto}
                         />
                       </label>
-                      <button
-                        type="button"
-                        onClick={handleCycleSamplePhoto}
-                        className="text-[11px] text-muted hover:text-ink font-medium inline-flex items-center gap-1"
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        <span>Sample</span>
-                      </button>
                     </div>
                   </div>
-                  <img
-                    src={proofPhoto}
-                    alt="Proof of work preview"
-                    className="w-full h-44 object-cover rounded-xl border-2 border-dashed border-state-proof/60"
-                  />
+                  {proofPhoto && (
+                    <img
+                      src={proofPhoto}
+                      alt="Proof of work preview"
+                      className="w-full h-44 object-cover rounded-xl border-2 border-dashed border-state-proof/60"
+                    />
+                  )}
                   <p className="text-[11px] text-state-proof font-medium">After collection (required)</p>
                 </div>
               </div>
@@ -270,7 +261,8 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
                   <span>Mandatory audit requirement</span>
                 </div>
                 <p className="text-ink/80 leading-relaxed">
-                  No photo means this stop cannot move past Assigned. A pickup only counts as collected after verification.
+                  No photo means this stop cannot move past Assigned. A pickup only counts as collected after
+                  verification.
                 </p>
               </div>
 
@@ -279,28 +271,29 @@ export function AdminCollections({ embedded = false }: { embedded?: boolean } = 
                 <button
                   type="button"
                   onClick={handleStartRoute}
-                  disabled={submitting}
+                  disabled={submitting || selectedReport.assignment_status !== 'assigned'}
                   className="flex-1 py-3 px-4 rounded-xl font-bold text-xs border border-state-assigned/50 bg-state-assigned/15 text-state-assigned hover:bg-state-assigned/25 transition-all cursor-pointer flex items-center justify-center gap-1.5"
                 >
                   <Truck className="w-3.5 h-3.5" />
-                  <span>Mark IN_PROGRESS</span>
+                  <span>Start collection</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleSubmitProof}
-                  disabled={submitting}
+                  disabled={submitting || !photo || selectedReport.assignment_status !== 'in_progress'}
                   className="flex-1 py-3 px-4 rounded-xl font-bold text-xs bg-state-proof text-[#06140f] hover:brightness-110 shadow-md transition-all cursor-pointer flex items-center justify-center gap-1.5"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Mark COMPLETED & Notify</span>
+                  <span>Submit cleanup proof</span>
                 </button>
               </div>
             </div>
           ) : (
             <div className="p-12 text-center rounded-panel border border-line glass-panel">
               <p className="text-sm text-muted">
-                Select a stop from the left column to view details and upload photographic proof of collection.
+                Select a stop from the left column to view details and upload photographic proof of
+                collection.
               </p>
             </div>
           )}

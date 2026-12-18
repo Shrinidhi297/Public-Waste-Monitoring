@@ -7,15 +7,11 @@ interface BoardInteractionContextType {
   hoveredTarget: InteractiveTarget | null;
   screenCoords: { x: number; y: number } | null;
   pausedTrucks: Record<string, boolean>;
-  binOverrides: Record<number, BinState>;
   isKeyboardListOpen: boolean;
   selectTarget: (target: InteractiveTarget | null) => void;
   setHoveredTarget: (target: InteractiveTarget | null) => void;
   setScreenCoords: (coords: { x: number; y: number } | null) => void;
   toggleTruckPause: (truckId: string) => void;
-  advanceBinStage: (binId: number) => void;
-  reportMissedBin: (binId: number) => void;
-  verifyAllProofs: () => void;
   deletedBinIds: number[];
   deleteBin: (binId: number) => void;
   restoreAllBins: () => void;
@@ -37,7 +33,6 @@ export function BoardInteractionProvider({ children }: { children: React.ReactNo
     'TRK-01': false,
     'TRK-02': false,
   });
-  const [binOverrides, setBinOverrides] = useState<Record<number, BinState>>({});
   const [isKeyboardListOpen, setIsKeyboardListOpen] = useState<boolean>(false);
   const [deletedBinIds, setDeletedBinIds] = useState<number[]>([]);
   const [realtimeReports, setRealtimeReports] = useState<WasteReport[]>([]);
@@ -45,7 +40,7 @@ export function BoardInteractionProvider({ children }: { children: React.ReactNo
   // Subscribe to real-time report updates
   useEffect(() => {
     const unsub = api.subscribe((reps) => {
-      setRealtimeReports(reps);
+      setRealtimeReports(reps.filter(r=>r.status!=='rejected'));
     });
     return () => unsub();
   }, []);
@@ -90,37 +85,6 @@ export function BoardInteractionProvider({ children }: { children: React.ReactNo
     }));
   };
 
-  const advanceBinStage = (binId: number) => {
-    setBinOverrides((prev) => {
-      const current = prev[binId] || getLiveBinState(binId);
-      const currentIndex = ORDERED_STATES.indexOf(current);
-      const nextIndex = (currentIndex + 1) % ORDERED_STATES.length;
-      return {
-        ...prev,
-        [binId]: ORDERED_STATES[nextIndex],
-      };
-    });
-  };
-
-  const reportMissedBin = (binId: number) => {
-    setBinOverrides((prev) => ({
-      ...prev,
-      [binId]: 'Reported',
-    }));
-  };
-
-  const verifyAllProofs = () => {
-    setBinOverrides((prev) => {
-      const updated = { ...prev };
-      for (let i = 1; i <= 12; i++) {
-        if (updated[i] === 'Proof uploaded' || (!updated[i] && i === 3)) {
-          updated[i] = 'Verified';
-        }
-      }
-      return updated;
-    });
-  };
-
   const deleteBin = (binId: number) => {
     setDeletedBinIds((prev) => (prev.includes(binId) ? prev : [...prev, binId]));
     if (selectedTarget?.type === 'bin' && selectedTarget.id === binId) {
@@ -133,15 +97,6 @@ export function BoardInteractionProvider({ children }: { children: React.ReactNo
   };
 
   const getLiveBinState = (binId: number, forcedState: BinState | null = null): BinState => {
-    if (binOverrides[binId]) {
-      return binOverrides[binId];
-    }
-    if (forcedState) {
-      return forcedState;
-    }
-    if (selectedTarget?.type === 'bin' && selectedTarget.id === binId) {
-      return binOverrides[binId] || bins.find((b) => b.id === binId)?.initialState || 'Reported';
-    }
     // If real reports are present, bind bin state to real-time report status
     if (realtimeReports.length > 0) {
       const report =
@@ -151,6 +106,7 @@ export function BoardInteractionProvider({ children }: { children: React.ReactNo
         return report.ui_state;
       }
     }
+    if(forcedState)return forcedState;
     // Natural progression cycle every ~3.6s with deterministic offset per bin
     const cycleIndex = Math.floor((timeSec * 0.28 + binId * 0.4) % ORDERED_STATES.length);
     return ORDERED_STATES[cycleIndex];
@@ -191,15 +147,11 @@ export function BoardInteractionProvider({ children }: { children: React.ReactNo
         hoveredTarget,
         screenCoords,
         pausedTrucks,
-        binOverrides,
         isKeyboardListOpen,
         selectTarget,
         setHoveredTarget,
         setScreenCoords,
         toggleTruckPause,
-        advanceBinStage,
-        reportMissedBin,
-        verifyAllProofs,
         deletedBinIds,
         deleteBin,
         restoreAllBins,

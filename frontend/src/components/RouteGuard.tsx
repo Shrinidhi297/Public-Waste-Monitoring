@@ -20,7 +20,7 @@ export function RouteGuard({ allowedRoles, children }: RouteGuardProps) {
   }
 
   // Admins possess universal access across all operational routes
-  if (role !== 'admin' && !allowedRoles.includes(role)) {
+  if (!isAuthenticated || (role !== 'admin' && !allowedRoles.includes(role))) {
     return (
       <div className="min-h-[calc(100dvh-4rem)] flex items-center justify-center pt-20 xs:pt-24 sm:pt-28 pb-[max(4rem,calc(env(safe-area-inset-bottom)+2rem))] p-4 sm:p-6 relative z-10 pointer-events-auto">
         <div className="max-w-md w-full p-6 sm:p-8 rounded-panel border border-line glass-panel space-y-4">

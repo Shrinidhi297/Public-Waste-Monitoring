@@ -16,10 +16,7 @@ import { AdminPortal } from './pages/AdminPortal';
 import { AuthPage } from './pages/Auth';
 import { BinState } from './lib/constants';
 
-const CLERK_PUBLISHABLE_KEY =
-  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY ||
-  import.meta.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
-  'pk_test_dG9sZXJhbnQtaGVkZ2Vob2ctNzk3NS5jbGVyay5hY2NvdW50cy5kZXYk';
+const CLERK_PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -48,6 +45,7 @@ function ScrollResetOnNavigate() {
 function ClerkWrapper({ children }: { children: React.ReactNode }) {
   const { theme } = useTheme();
 
+  if(!CLERK_PUBLISHABLE_KEY)return <main className="p-8" role="alert">Sign-in is not configured. Set VITE_CLERK_PUBLISHABLE_KEY in frontend/.env and restart Vite or rebuild.</main>;
   return (
     <ClerkProvider
       publishableKey={CLERK_PUBLISHABLE_KEY}
@@ -102,7 +100,7 @@ export function App() {
                         />
                         <Route
                           path="/report"
-                          element={<CitizenReport />}
+                          element={<RouteGuard allowedRoles={['citizen']}><CitizenReport /></RouteGuard>}
                         />
                         <Route
                           path="/driver"

@@ -19,7 +19,7 @@ export function SceneHUD({ counts: fallbackCounts, activeForcedState = null, tot
   const { selectedTarget } = useBoardInteraction();
 
   // All reports are monitored uniformly across the unified municipal system
-  const roleFilteredReports = useMemo(() => reports, [reports]);
+  const roleFilteredReports = useMemo(() => reports.filter(r=>r.status!=='rejected'), [reports]);
 
   // Compute live state counts from the real-time reports
   const realtimeCounts = useMemo<Record<BinState, number>>(() => {
@@ -40,10 +40,10 @@ export function SceneHUD({ counts: fallbackCounts, activeForcedState = null, tot
     }
 
     // Fallback if reports not yet populated
-    return fallbackCounts || counts;
+    return counts;
   }, [roleFilteredReports, fallbackCounts]);
 
-  const activeCount = roleFilteredReports.length > 0 ? roleFilteredReports.length : totalActiveBins || 12;
+  const activeCount = roleFilteredReports.length;
 
   // Track previous counts to flash/pulse real-time telemetry changes
   const prevCountsRef = useRef<Record<BinState, number>>(realtimeCounts);
@@ -87,7 +87,7 @@ export function SceneHUD({ counts: fallbackCounts, activeForcedState = null, tot
               <div className="flex items-center gap-1.5 pr-2 border-r border-line/80 shrink-0">
                 <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
                 <span className="font-headline font-bold text-ink text-[10px] whitespace-nowrap">
-                  {role === 'admin' ? 'Live' : 'Ward 1'}
+                  {role === 'admin' ? 'Live' : 'My reports'}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -136,7 +136,7 @@ export function SceneHUD({ counts: fallbackCounts, activeForcedState = null, tot
               </div>
               <div className="flex items-baseline gap-1.5">
                 <span className="tracking-tight text-ink font-extrabold whitespace-nowrap">
-                  {role === 'admin' ? 'Municipal Live' : 'Ward 1 Live'}
+                  {role === 'admin' ? 'Municipal Live' : 'My reports'}
                 </span>
                 <span
                   className={`text-[9px] px-1.5 py-0.5 rounded-full border font-mono font-bold uppercase tracking-wider ${
@@ -148,7 +148,7 @@ export function SceneHUD({ counts: fallbackCounts, activeForcedState = null, tot
                   {role}
                 </span>
                 <span className="text-[10px] text-muted font-mono font-medium hidden lg:inline">
-                  ({activeCount} Active)
+                  ({activeCount} reports)
                 </span>
               </div>
             </div>

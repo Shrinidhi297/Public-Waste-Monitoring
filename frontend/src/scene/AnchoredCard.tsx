@@ -16,10 +16,7 @@ export function AnchoredCard() {
     closeCard,
     pausedTrucks,
     toggleTruckPause,
-    advanceBinStage,
-    reportMissedBin,
-    verifyAllProofs,
-    binOverrides,
+    getLiveBinState,
   } = useBoardInteraction();
 
   // Close card on route changes
@@ -27,9 +24,7 @@ export function AnchoredCard() {
     closeCard();
   }, [location.pathname]);
 
-  const { reports, verifyCollection } = useReports();
-  const [verifyingAll, setVerifyingAll] = useState(false);
-  const [verificationFeedback, setVerificationFeedback] = useState<string | null>(null);
+  const { reports } = useReports();
   const [viewport, setViewport] = useState(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1280,
     height: typeof window !== 'undefined' ? window.innerHeight : 800,
@@ -46,29 +41,6 @@ export function AnchoredCard() {
   // Pending reports awaiting supervisor verification
   const pendingProofReports = reports.filter((r) => r.ui_state === 'Proof uploaded');
   const proofCount = pendingProofReports.length;
-
-  const handleVerifyAllProofs = async () => {
-    if (proofCount === 0 || verifyingAll) return;
-    setVerifyingAll(true);
-    try {
-      for (const rep of pendingProofReports) {
-        await verifyCollection(rep.id, 'Central depot sign-off: audited photo proof against report.');
-      }
-      verifyAllProofs();
-      setVerificationFeedback('All collection proofs verified! Audit trail signed.');
-      setTimeout(() => {
-        setVerificationFeedback(null);
-      }, 4000);
-    } catch (err: any) {
-      alert(err.message || 'Failed to verify all proofs.');
-    } finally {
-      setVerifyingAll(false);
-    }
-  };
-
-  useEffect(() => {
-    setVerificationFeedback(null);
-  }, [selectedTarget]);
 
   if (!selectedTarget || location.pathname !== '/') return null;
 
@@ -122,13 +94,13 @@ export function AnchoredCard() {
       {selectedTarget.type === 'bin' && (() => {
         const binId = Number(selectedTarget.id);
         const currentState: BinState =
-          binOverrides[binId] || selectedTarget.data?.state || 'Reported';
+          getLiveBinState(binId);
         const currentOrder = ORDERED_STATES.indexOf(currentState);
 
         return (
           <div className="space-y-3.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs text-muted">Ward 1 • Sector Perimeter</span>
+              <span className="text-xs text-muted">Illustrative city view</span>
               <StateChip state={currentState} size="sm" />
             </div>
 
@@ -160,16 +132,11 @@ export function AnchoredCard() {
 
             {/* Actions */}
             <div className="flex items-center gap-2 pt-1">
-              <InteractiveHoverButton
-                type="button"
-                onClick={() => advanceBinStage(binId)}
-                text="Advance stage"
-                className="flex-1 py-2 px-3 font-semibold text-xs shadow-sm"
-              />
+
               <button
                 type="button"
                 onClick={() => {
-                  reportMissedBin(binId);
+
                   closeCard();
                   navigate(`/report?binId=${binId}`);
                 }}
@@ -234,7 +201,7 @@ export function AnchoredCard() {
                   proofCount > 0 ? 'bg-state-verified text-[#06140f]' : 'bg-accent/20 text-accent'
                 }`}
               >
-                {proofCount > 0 ? `${proofCount} Pending` : 'All Verified ✓'}
+                {proofCount > 0 ? `${proofCount} Pending` : 'No pending proofs'}
               </span>
             </div>
             <p className="text-ink">
@@ -252,32 +219,12 @@ export function AnchoredCard() {
             ) : (
               <p className="text-[11px] text-accent flex items-center gap-1">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>All collection proofs are signed & audited</span>
+                <span>No pending evidence in this view</span>
               </p>
             )}
           </div>
 
-          {verificationFeedback && (
-            <div className="p-2.5 rounded-xl bg-state-verified/15 border border-state-verified text-xs text-ink font-medium flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-state-verified shrink-0" />
-              <span>{verificationFeedback}</span>
-            </div>
-          )}
-
           <div className="space-y-2">
-            <InteractiveHoverButton
-              type="button"
-              onClick={handleVerifyAllProofs}
-              disabled={proofCount === 0 || verifyingAll}
-              text={
-                verifyingAll
-                  ? 'Verifying proofs...'
-                  : proofCount === 0
-                  ? 'All proofs verified ✓'
-                  : 'Verify all proofs'
-              }
-              className="w-full py-2.5 px-4 font-semibold text-xs disabled:opacity-40"
-            />
 
             <button
               type="button"

@@ -25,51 +25,24 @@ export function NotificationBell() {
   // Map internal role names
   const effectiveRole = role;
 
-  const refreshNotifications = async () => {
-    try {
-      const res = await api.getNotifications(effectiveRole, false, userId);
-      setNotifications(res.notifications);
-      setUnreadCount(res.unread_count);
-    } catch (e) {
-      console.warn('Failed fetching notifications', e);
-    }
-  };
-
   useEffect(() => {
-    if (!isLoaded) return;
-
-    let toastTimer: ReturnType<typeof setTimeout> | null = null;
-    setNotifications([]);
-    setUnreadCount(0);
-    setLatestToast(null);
-    refreshNotifications();
-
-    // Subscribe to user-scoped real-time notifications
-    const unsubscribe = api.subscribeNotifications(
-      (notif) => {
-        // Strict defense-in-depth recipient check
-        if (!isNotificationForUser(notif, userId, effectiveRole)) {
-          return;
-        }
-
-        setNotifications((prev) => {
-          if (prev.some((n) => n.id === notif.id)) return prev;
-          setUnreadCount((c) => c + 1);
-          return [notif, ...prev];
-        });
-
-        // Play "Dong" notification sound
+    if (!userId) return;
+    let seen: Set<string> | undefined;
+    let toastTimer: ReturnType<typeof setTimeout>;
+    const unsubscribe = api.watch(({ notifications: items, unread_count }) => {
+      const fresh =
+        seen &&
+        items.find((n) => !n.is_read && !seen!.has(n.id) && isNotificationForUser(n, userId, effectiveRole));
+      seen = new Set(items.map((n) => n.id));
+      setNotifications(items);
+      setUnreadCount(unread_count);
+      if (fresh) {
         playDongSound();
-
-        // Trigger floating real-time toast
-        setLatestToast(notif);
-        if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => {
-          setLatestToast(null);
-        }, 5000);
-      },
-      { userId, role: effectiveRole }
-    );
+        setLatestToast(fresh);
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => setLatestToast(null), 5000);
+      }
+    });
 
     // Close dropdown on click outside
     const handleClickOutside = (e: MouseEvent) => {
@@ -79,32 +52,31 @@ export function NotificationBell() {
     };
     document.addEventListener('mousedown', handleClickOutside);
 
-    // Refresh on tab focus / visibility return (recovers from mobile sleep)
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        refreshNotifications();
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-
     return () => {
       if (toastTimer) clearTimeout(toastTimer);
       unsubscribe();
       document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [effectiveRole, userId, isLoaded]);
 
   const handleMarkRead = async (id: string) => {
-    await api.markNotificationRead(id, userId, effectiveRole);
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
-    );
-    setUnreadCount((c) => Math.max(0, c - 1));
+    try {
+      await api.markNotificationRead(id, userId, effectiveRole);
+    } catch (e) {
+      alert(String(e));
+      return;
+    }
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
+    if (notifications.some((n) => n.id === id && !n.is_read)) setUnreadCount((c) => Math.max(0, c - 1));
   };
 
   const handleMarkAllRead = async () => {
-    await api.markAllNotificationsRead(effectiveRole, userId);
+    try {
+      await api.markAllNotificationsRead(effectiveRole, userId);
+    } catch (e) {
+      alert(String(e));
+      return;
+    }
     setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
     setUnreadCount(0);
   };
@@ -183,7 +155,6 @@ export function NotificationBell() {
       <button
         onClick={() => {
           setIsOpen((prev) => {
-            if (!prev) refreshNotifications();
             return !prev;
           });
         }}
@@ -226,11 +197,17 @@ export function NotificationBell() {
                     ? 'bg-accent/15 border-accent/40 text-accent hover:bg-accent/25'
                     : 'bg-glass border-line text-muted hover:text-ink'
                 }`}
-                title={soundOn ? 'Notification sound: Enabled (Click to mute)' : 'Notification sound: Muted (Click to unmute)'}
+                title={
+                  soundOn
+                    ? 'Notification sound: Enabled (Click to mute)'
+                    : 'Notification sound: Muted (Click to unmute)'
+                }
                 aria-label={soundOn ? 'Mute notification sound' : 'Enable notification sound'}
               >
                 {soundOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline font-mono text-[10px] font-semibold">{soundOn ? 'Dong' : 'Muted'}</span>
+                <span className="hidden sm:inline font-mono text-[10px] font-semibold">
+                  {soundOn ? 'Dong' : 'Muted'}
+                </span>
               </button>
 
               {/* Preview sound button */}
@@ -282,7 +259,9 @@ export function NotificationBell() {
                         <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${badge.bg}`}>
                           {badge.label}
                         </span>
-                        <span className="text-[10px] font-mono text-muted">{formatTimeAgo(notif.created_at)}</span>
+                        <span className="text-[10px] font-mono text-muted">
+                          {formatTimeAgo(notif.created_at)}
+                        </span>
                       </div>
                       <h4 className="text-xs font-bold text-ink mt-1 truncate">{notif.title}</h4>
                       <p className="text-xs text-muted mt-0.5 leading-relaxed">{notif.message}</p>

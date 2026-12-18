@@ -3,50 +3,97 @@ import { useReports } from '../hooks/useReports';
 import { useAuthRole } from '../hooks/useAuthRole';
 import { StateChip } from '../components/StateChip';
 import { AuditTrail } from '../components/AuditTrail';
-import { WasteReport } from '../lib/api';
+import { WasteReport, api } from '../lib/api';
 import { BinState } from '../lib/constants';
-import { ShieldCheck, CheckCircle2, XCircle, UserPlus, MapPin, Eye, FileText, ArrowRight, Trash2 } from 'lucide-react';
+import {
+  ShieldCheck,
+  CheckCircle2,
+  XCircle,
+  UserPlus,
+  MapPin,
+  Eye,
+  FileText,
+  ArrowRight,
+  Trash2,
+} from 'lucide-react';
 import { InteractiveHoverButton } from '@/components/ui/interactive-hover-button';
 
-export function AdminVerification({ embedded = false }: { embedded?: boolean } = {}) {
+export function AdminVerification({
+  embedded = false,
+  initialId,
+}: { embedded?: boolean; initialId?: string } = {}) {
   const { reports, scheduleCollection, verifyCollection, rejectProof, deleteReport } = useReports();
   const { userName } = useAuthRole();
 
-  const allReports = reports;
+  const allReports = React.useMemo(() => reports.filter((r) => r.status !== 'rejected'), [reports]);
+  const [options, setOptions] = useState<Awaited<ReturnType<typeof api.options>>>();
+  const [beforeReady, setBeforeReady] = useState('');
+  const [afterReady, setAfterReady] = useState('');
+  const [operator, setOperator] = useState('');
+  const [vehicle, setVehicle] = useState('');
+  const [date, setDate] = useState('');
+  useEffect(() => {
+    api
+      .options()
+      .then(setOptions)
+      .catch((e) => alert(String(e)));
+  }, []);
 
   // Group by stage
-  const reportedQueue = allReports.filter((r) => r.ui_state === 'Reported');
-  const assignedQueue = allReports.filter((r) => r.ui_state === 'Assigned');
+  const reportedQueue = allReports.filter(
+    (r) => (r.ui_state === 'Reported' && r.status !== 'rejected') || r.verification_status === 'rejected',
+  );
+  const assignedQueue = allReports.filter(
+    (r) => r.ui_state === 'Assigned' && r.verification_status !== 'rejected',
+  );
   const proofQueue = allReports.filter((r) => r.ui_state === 'Proof uploaded');
   const verifiedQueue = allReports.filter((r) => r.ui_state === 'Verified');
 
   const [selectedReport, setSelectedReport] = useState<WasteReport | null>(
-    proofQueue[0] || reportedQueue[0] || allReports[0] || null
+    allReports.find((r) => r.id === initialId) || proofQueue[0] || reportedQueue[0] || allReports[0] || null,
   );
 
-  // Sync selectedReport when reports load or update from Supabase
+  // Sync selectedReport when reports load or update from Express
   useEffect(() => {
     if (!selectedReport) {
       const initial = proofQueue[0] || reportedQueue[0] || assignedQueue[0] || allReports[0] || null;
       if (initial) setSelectedReport(initial);
     } else {
       const fresh = allReports.find((r) => r.id === selectedReport.id);
-      if (fresh && fresh !== selectedReport) {
+      if (!fresh) setSelectedReport(null);
+      else if (fresh !== selectedReport) {
         setSelectedReport(fresh);
       }
     }
   }, [allReports]);
 
-  const [rejectionReason, setRejectionReason] = useState<string>('Incomplete cleanup; refuse debris still visible on the perimeter.');
+  const [rejectionReason, setRejectionReason] = useState<string>('');
   const [showRejectModal, setShowRejectModal] = useState<boolean>(false);
   const [processing, setProcessing] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  useEffect(() => {
+    setRejectionReason('');
+    setShowRejectModal(false);
+  }, [selectedReport?.id]);
+  async function rejectReport() {
+    if (!selectedReport) return;
+    const reason = prompt('Why should this report be rejected?');
+    if (!reason?.trim()) return;
+    setProcessing(true);
+    try {
+      await api.rejectReport(selectedReport.id, reason);
+    } catch (e) {
+      alert(String(e));
+    } finally {
+      setProcessing(false);
+    }
+  }
   const handleScheduleCollection = async () => {
     if (!selectedReport) return;
     setProcessing(true);
     try {
-      await scheduleCollection(selectedReport.id);
+      await scheduleCollection(selectedReport.id, operator, vehicle, date);
       setToastMessage('Collection scheduled.');
       setTimeout(() => setToastMessage(null), 4000);
     } catch (err: any) {
@@ -60,7 +107,7 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
     if (!selectedReport) return;
     setProcessing(true);
     try {
-      await verifyCollection(selectedReport.id);
+      await verifyCollection(selectedReport.id, undefined, selectedReport.record_id);
       // Consistent action name: "Verify collection" -> toast "Collection verified"
       setToastMessage('Collection verified. Recorded as completed in municipal audit ledger.');
       setTimeout(() => setToastMessage(null), 4000);
@@ -72,10 +119,10 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
   };
 
   const handleReject = async () => {
-    if (!selectedReport) return;
+    if (!selectedReport || !rejectionReason.trim()) return;
     setProcessing(true);
     try {
-      await rejectProof(selectedReport.id, rejectionReason);
+      await rejectProof(selectedReport.id, rejectionReason, selectedReport.record_id);
       setShowRejectModal(false);
       // Consistent action name: "Reject proof" -> toast "Proof rejected"
       setToastMessage('Proof rejected. The collection needs a new proof photo.');
@@ -90,7 +137,7 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
   const handleDeleteReport = async (report: WasteReport) => {
     if (
       !confirm(
-        `Are you sure you want to delete report ${report.report_number}? This will permanently remove it from municipal monitoring.`
+        `Are you sure you want to delete report ${report.report_number}? This archives it from municipal monitoring.`,
       )
     ) {
       return;
@@ -101,7 +148,7 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
       if (selectedReport?.id === report.id) {
         setSelectedReport(null);
       }
-      setToastMessage(`Report ${report.report_number} deleted from municipal records.`);
+      setToastMessage(`Report ${report.report_number} archived.`);
       setTimeout(() => setToastMessage(null), 3500);
     } catch (err: any) {
       alert(err.message || 'Failed to delete report.');
@@ -111,7 +158,13 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
   };
 
   return (
-    <div className={embedded ? "space-y-6 pointer-events-auto" : "relative z-10 min-h-screen min-h-[100dvh] pt-20 xs:pt-24 sm:pt-28 pb-[max(4rem,calc(env(safe-area-inset-bottom)+2rem))] px-3.5 xs:px-4 sm:px-6 max-w-7xl 3xl:max-w-[1440px] mx-auto space-y-6 pointer-events-auto"}>
+    <div
+      className={
+        embedded
+          ? 'space-y-6 pointer-events-auto'
+          : 'relative z-10 min-h-screen min-h-[100dvh] pt-20 xs:pt-24 sm:pt-28 pb-[max(4rem,calc(env(safe-area-inset-bottom)+2rem))] px-3.5 xs:px-4 sm:px-6 max-w-7xl 3xl:max-w-[1440px] mx-auto space-y-6 pointer-events-auto'
+      }
+    >
       {/* Toast Feedback */}
       {toastMessage && (
         <div
@@ -133,15 +186,15 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
             <h1 className="font-headline font-extrabold text-lg sm:text-xl text-ink">
               Collection verification
             </h1>
-            <p className="text-xs text-muted">
-              {userName} — Global Municipal Audit & Verification
-            </p>
+            <p className="text-xs text-muted">{userName} — Global Municipal Audit & Verification</p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <div className="p-2 px-3 sm:px-3.5 rounded-full border border-line bg-glass text-center flex-1 sm:flex-initial">
-            <span className="block font-mono font-bold text-state-reported text-sm">{reportedQueue.length}</span>
+            <span className="block font-mono font-bold text-state-reported text-sm">
+              {reportedQueue.length}
+            </span>
             <span className="text-[11px] text-muted whitespace-nowrap">To assign</span>
           </div>
           <div className="p-2 px-3 sm:px-3.5 rounded-full border border-line bg-glass text-center flex-1 sm:flex-initial">
@@ -149,7 +202,9 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
             <span className="text-[11px] text-muted whitespace-nowrap">Needs verification</span>
           </div>
           <div className="p-2 px-3 sm:px-3.5 rounded-full border border-line bg-glass text-center flex-1 sm:flex-initial">
-            <span className="block font-mono font-bold text-state-verified text-sm">{verifiedQueue.length}</span>
+            <span className="block font-mono font-bold text-state-verified text-sm">
+              {verifiedQueue.length}
+            </span>
             <span className="text-[11px] text-muted whitespace-nowrap">Verified</span>
           </div>
         </div>
@@ -158,9 +213,7 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
         {/* Left Column: Verification Queue Grouped by Stage (5 cols) */}
         <div className="lg:col-span-5 space-y-5">
-          <h2 className="font-headline font-bold text-lg text-ink">
-            Verification queue by stage
-          </h2>
+          <h2 className="font-headline font-bold text-lg text-ink">Verification queue by stage</h2>
 
           {/* Section: Needs Verification */}
           <div className="space-y-2">
@@ -202,7 +255,9 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
                       </div>
                     </div>
                     <p className="text-xs font-medium text-ink">{item.address_description}</p>
-                    <p className="text-[11px] text-muted">Collection contact: {item.driver_name || 'Municipal Admin'}</p>
+                    <p className="text-[11px] text-muted">
+                      Collection contact: {item.driver_name || 'Municipal Admin'}
+                    </p>
                   </div>
                 ))}
               </div>
@@ -345,25 +400,25 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
                     onClick={() => handleDeleteReport(selectedReport)}
                     disabled={processing}
                     className="p-2 px-3 rounded-full border border-line text-muted hover:text-state-reported hover:border-state-reported hover:bg-state-reported/10 transition-colors flex items-center gap-1.5 text-xs font-semibold disabled:opacity-50"
-                    title="Delete report from municipal registry"
+                    title="Archive report from municipal registry"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete report</span>
+                    <span>Archive report</span>
                   </button>
                 </div>
               </div>
 
               {/* SIDE-BY-SIDE PHOTOS */}
               <div className="space-y-2">
-                <span className="text-xs font-semibold text-muted">
-                  Evidence comparison
-                </span>
+                <span className="text-xs font-semibold text-muted">Evidence comparison</span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {/* Left: Citizen Report Photo */}
                   <div className="space-y-1.5 p-3 rounded-card border border-line bg-glass">
                     <span className="text-xs font-semibold text-ink">1. Citizen report photo</span>
                     <img
                       src={selectedReport.photo_url}
+                      onLoad={() => setBeforeReady(selectedReport.photo_url || '')}
+                      onError={() => setBeforeReady('')}
                       alt="Citizen report"
                       className="w-full h-48 object-cover rounded-xl border border-line"
                     />
@@ -376,6 +431,8 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
                     {selectedReport.proof_photo_url ? (
                       <img
                         src={selectedReport.proof_photo_url}
+                        onLoad={() => setAfterReady(selectedReport.proof_photo_url || '')}
+                        onError={() => setAfterReady('')}
                         alt="Collection proof"
                         className="w-full h-48 object-cover rounded-xl border border-line"
                       />
@@ -383,7 +440,9 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
                       <div className="w-full h-48 rounded-xl border-2 border-dashed border-line flex flex-col items-center justify-center p-4 text-center">
                         <FileText className="w-8 h-8 text-muted mb-1" />
                         <span className="text-xs text-muted">No proof photo uploaded yet.</span>
-                        <span className="text-[10px] text-muted">Collection proof has not been uploaded.</span>
+                        <span className="text-[10px] text-muted">
+                          Collection proof has not been uploaded.
+                        </span>
                       </div>
                     )}
                     <p className="text-[11px] text-muted italic">
@@ -396,17 +455,71 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
               {/* ACTION PANELS DEPENDING ON STATE */}
 
               {/* Case 1: Needs Scheduling */}
-              {selectedReport.ui_state === 'Reported' && (
+              {reportedQueue.includes(selectedReport) && (
                 <div className="p-4 rounded-card border border-accent/40 bg-accent/10 space-y-3">
                   <h4 className="text-xs font-bold text-accent flex items-center gap-1.5">
                     <UserPlus className="w-4 h-4" />
-                    <span>Schedule collection</span>
+                    <span>
+                      {selectedReport.verification_status === 'rejected'
+                        ? 'Recollection required'
+                        : 'Schedule collection'}
+                    </span>
                   </h4>
+                  {selectedReport.status !== 'in_progress' && (
+                    <button disabled={processing} onClick={rejectReport} className="text-sm underline">
+                      Reject invalid report
+                    </button>
+                  )}
+                  {selectedReport.verification_notes && <p>{selectedReport.verification_notes}</p>}
+                  <label className="block">
+                    Operator
+                    <select
+                      className="block w-full bg-panel p-2"
+                      value={operator}
+                      onChange={(e) => {
+                        setOperator(e.target.value);
+                        setVehicle('');
+                      }}
+                    >
+                      <option value="">Choose operator</option>
+                      {options?.operators.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.full_name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    Vehicle
+                    <select
+                      className="block w-full bg-panel p-2"
+                      value={vehicle}
+                      onChange={(e) => setVehicle(e.target.value)}
+                    >
+                      <option value="">Choose available vehicle</option>
+                      {options?.vehicles
+                        .filter((v) => !v.assigned_driver_id || v.assigned_driver_id === operator)
+                        .map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.vehicle_number}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    Collection date{' '}
+                    <input
+                      className="bg-panel p-2"
+                      type="date"
+                      value={date}
+                      onChange={(e) => setDate(e.target.value)}
+                    />
+                  </label>
                   <div className="flex flex-col sm:flex-row gap-2">
                     <InteractiveHoverButton
                       type="button"
                       onClick={handleScheduleCollection}
-                      disabled={processing}
+                      disabled={processing || !operator || !vehicle || !date}
                       text={processing ? 'Scheduling...' : 'Schedule collection'}
                       className="w-auto py-2.5 px-6 font-semibold text-xs disabled:opacity-50 shadow-sm"
                     />
@@ -421,7 +534,13 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
                     <InteractiveHoverButton
                       type="button"
                       onClick={handleVerify}
-                      disabled={processing}
+                      disabled={
+                        processing ||
+                        !beforeReady ||
+                        !afterReady ||
+                        beforeReady !== selectedReport.photo_url ||
+                        afterReady !== selectedReport.proof_photo_url
+                      }
                       text={processing ? 'Verifying...' : 'Verify collection'}
                       className="flex-1 py-3 px-6 font-bold text-sm shadow-md"
                     />
@@ -458,6 +577,7 @@ export function AdminVerification({ embedded = false }: { embedded?: boolean } =
                         <button
                           type="button"
                           onClick={handleReject}
+                          disabled={processing || !rejectionReason.trim()}
                           className="px-5 py-1.5 rounded-full bg-state-reported text-white text-xs font-semibold hover:opacity-90 transition-opacity"
                         >
                           Confirm rejection
