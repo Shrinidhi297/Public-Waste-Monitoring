@@ -52,7 +52,7 @@ export async function cases(t, pool, browser, origin) {
   });
   const { build } = createRequire(import.meta.url)(resolve('frontend/node_modules/esbuild'));
   const { outputFiles } = await build({
-    entryPoints: ['qa/portal.jsx'],
+    entryPoints: ['backend/qa/portal.jsx'],
     bundle: true,
     write: false,
     format: 'iife',

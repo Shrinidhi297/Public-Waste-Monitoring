@@ -30,4 +30,4 @@ Thumbs.db
 **/.temp/
 supabase/.temp/
 
-/qa/pg-*/
+/backend/qa/pg-*/

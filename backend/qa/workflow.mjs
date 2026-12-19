@@ -22,7 +22,7 @@ async function freePort() {
 test('Local browser and PostgreSQL workflow', { timeout: 120000 }, async (t) => {
   const port = await freePort(),
     password = randomUUID();
-  const dir = mkdtempSync(resolve('qa', 'pg-'));
+  const dir = mkdtempSync(resolve('backend', 'qa', 'pg-'));
   const db = new EmbeddedPostgres({
     port,
     user: 'postgres',
@@ -59,7 +59,7 @@ test('Local browser and PostgreSQL workflow', { timeout: 120000 }, async (t) => 
     await pool.end();
     if (windows) {
       ctl('stop', '-m', 'fast');
-      if (dir.startsWith(resolve('qa', 'pg-'))) rmSync(dir, { recursive: true, maxRetries: 3 });
+      if (dir.startsWith(resolve('backend', 'qa', 'pg-'))) rmSync(dir, { recursive: true, maxRetries: 3 });
     } else await db.stop();
   });
   const query = pool.query.bind(pool);
