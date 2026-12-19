@@ -51,8 +51,8 @@ No speculative SQL migrations were added. Root migrations `018_security.sql` and
 ## Phase 7 — Deployment Readiness & Monitoring
 - Added safe in-process operational request counters (`requests_total`, `errors_4xx`, `errors_5xx`, `started_at`) on `GET /health` with zero PII or tokens.
 - Honored valid incoming UUID `X-Request-Id` headers for request correlation in `src/security/policy.js`.
-- Added multi-stage non-root `Dockerfile` and `.dockerignore` compatible with the unified Express + Vite build.
-- Created [Operator Runbook](RUNBOOK.md) covering reproducible build, production env validation, role separation, migration order, health/readiness/monitoring, graceful shutdown, backups, rollback, and remaining administrator-only actions.
+- Created [Operator Runbook](RUNBOOK.md) covering reproducible Node.js builds, production env validation, role separation, migration order, health/readiness/monitoring, graceful shutdown, backups, rollback, and remaining administrator-only actions.
+- Docker support was subsequently removed per project requirements; Node.js and npm are the sole supported build and runtime workflow.
 
 ## Final Acceptance Checklist
 
@@ -63,5 +63,5 @@ No speculative SQL migrations were added. Root migrations `018_security.sql` and
 - [x] Analytics definitions, safe CSV formula-injection export, deterministic routing, honest AI heuristic disclosures (`tests/analyticsAndExport.test.js`, `tests/routingVehiclesAi.test.js`, `tests/phase6.test.js`)
 - [x] Skip link, keyboard navigation, ARIA live regions, Escape handlers, inline notification errors, reduced-motion support (Phase 4)
 - [x] Route-level lazy loading & deferred Three.js bundle on mobile/non-landing routes (Phase 5)
-- [x] Health metrics, request correlation, Dockerfile, operator runbook (Phase 7)
-- [ ] Real hosted browser device checks (iOS Safari, Android Chrome), hosted Clerk MFA, Supabase RLS/Storage policies, and Docker image build in CI (require external infrastructure/credentials — not run locally)
+- [x] Health metrics, request correlation, non-Docker Node.js operator runbook (Phase 7)
+- [ ] Real hosted browser device checks (iOS Safari, Android Chrome), hosted Clerk MFA, and Supabase RLS/Storage policies (require external infrastructure/credentials — not run locally)

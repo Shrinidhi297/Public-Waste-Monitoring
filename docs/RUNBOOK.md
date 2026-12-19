@@ -13,7 +13,7 @@ This runbook covers reproducible builds, configuration validation, startup, heal
 - **Worker**: Scheduled `node bin/sla-escalation-job.js` running under the restricted `pwm_worker` database role.
 - **Legacy Edge Functions**: Retired (`410 Gone` in this checkout). Do not re-enable legacy writers.
 
-## 2. Reproducible Build
+## 2. Reproducible Build & Non-Docker Deployment
 
 ```sh
 npm ci
@@ -22,10 +22,10 @@ npm run frontend:build
 npm test
 ```
 
-For container deployment (requires Docker in CI/hosting):
+Run the production server directly with Node.js (with `NODE_ENV=production` and required environment variables configured via your host's secret manager):
 
 ```sh
-docker build -t pwm-app:local .
+npm start
 ```
 
 Pass `VITE_CLERK_PUBLISHABLE_KEY` and `VITE_API_BASE_URL` at frontend build time if deploying separately from Express. Never pass backend secrets (`CLERK_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`) into Vite build variables.
@@ -81,11 +81,11 @@ At startup with `NODE_ENV=production`, `src/security/readiness.js` fails fast if
 
 ## 7. Backups, Recovery & Rollback
 
-1. **Before release**: Backup PostgreSQL, record current `schema_migrations` state, backup `waste-photos` objects, and record prior image/commit hash and secret configuration.
+1. **Before release**: Backup PostgreSQL, record current `schema_migrations` state, backup `waste-photos` objects, and record the prior commit hash/release and secret configuration.
 2. **Rollback**:
    - Pause incoming writes if a data-shape regression occurred.
    - Preserve any new records created after cutover for reconciliation.
-   - Roll back the application image/commit and restore matching database/storage state from backup.
+   - Roll back to the prior application commit/release and restore matching database/storage state from backup.
    - Never run legacy SQL scripts, disable RLS, or alter migration checksums as a rollback shortcut.
 3. **Expired Rate-Limit Cleanup**: Schedule periodic cleanup of expired rows from `security_limits` (`DELETE FROM security_limits WHERE expires_at < now()`).
 
