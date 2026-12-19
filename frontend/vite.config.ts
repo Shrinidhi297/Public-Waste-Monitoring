@@ -25,6 +25,8 @@ export default defineConfig({
         manualChunks: {
           three: ['three', '@react-three/fiber', '@react-three/drei'],
           vendor: ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query'],
+          clerk: ['@clerk/clerk-react', '@clerk/themes'],
+          leaflet: ['leaflet'],
         },
       },
     },

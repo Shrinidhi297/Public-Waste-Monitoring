@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReactLenis, useLenis } from 'lenis/react';
@@ -11,10 +11,29 @@ import { CityScene } from './scene/CityScene';
 import { Navbar } from './components/Navbar';
 import { RouteGuard } from './components/RouteGuard';
 import { Landing } from './pages/Landing';
-import { CitizenReport } from './pages/CitizenReport';
-import { AdminPortal } from './pages/AdminPortal';
-import { AuthPage } from './pages/Auth';
 import { BinState } from './lib/constants';
+
+const CitizenReport = lazy(() =>
+  import('./pages/CitizenReport').then((m) => ({ default: m.CitizenReport }))
+);
+const AdminPortal = lazy(() =>
+  import('./pages/AdminPortal').then((m) => ({ default: m.AdminPortal }))
+);
+const AuthPage = lazy(() =>
+  import('./pages/Auth').then((m) => ({ default: m.AuthPage }))
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="min-h-[60vh] flex items-center justify-center px-6 pt-28 text-sm text-muted"
+    >
+      Loading view…
+    </div>
+  );
+}
 
 const CLERK_PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
@@ -107,44 +126,46 @@ export function App() {
 
                     {/* Main Content Area */}
                     <main id="main-content" tabIndex={-1} className="relative z-10 pointer-events-none focus:outline-none">
-                      <Routes>
-                        <Route
-                          path="/"
-                          element={<Landing onStageChange={setForcedState} />}
-                        />
-                        <Route
-                          path="/report"
-                          element={<RouteGuard allowedRoles={['citizen']}><CitizenReport /></RouteGuard>}
-                        />
-                        <Route
-                          path="/driver"
-                          element={<Navigate to="/admin" replace />}
-                        />
-                        <Route
-                          path="/supervisor"
-                          element={<Navigate to="/admin" replace />}
-                        />
-                        <Route
-                          path="/admin"
-                          element={
-                            <RouteGuard allowedRoles={['admin']}>
-                              <AdminPortal />
-                            </RouteGuard>
-                          }
-                        />
-                        <Route
-                          path="/sign-in"
-                          element={<AuthPage mode="sign-in" />}
-                        />
-                        <Route
-                          path="/sign-up"
-                          element={<AuthPage mode="sign-up" />}
-                        />
-                        <Route
-                          path="*"
-                          element={<Landing onStageChange={setForcedState} />}
-                        />
-                      </Routes>
+                      <Suspense fallback={<RouteLoadingFallback />}>
+                        <Routes>
+                          <Route
+                            path="/"
+                            element={<Landing onStageChange={setForcedState} />}
+                          />
+                          <Route
+                            path="/report"
+                            element={<RouteGuard allowedRoles={['citizen']}><CitizenReport /></RouteGuard>}
+                          />
+                          <Route
+                            path="/driver"
+                            element={<Navigate to="/admin" replace />}
+                          />
+                          <Route
+                            path="/supervisor"
+                            element={<Navigate to="/admin" replace />}
+                          />
+                          <Route
+                            path="/admin"
+                            element={
+                              <RouteGuard allowedRoles={['admin']}>
+                                <AdminPortal />
+                              </RouteGuard>
+                            }
+                          />
+                          <Route
+                            path="/sign-in"
+                            element={<AuthPage mode="sign-in" />}
+                          />
+                          <Route
+                            path="/sign-up"
+                            element={<AuthPage mode="sign-up" />}
+                          />
+                          <Route
+                            path="*"
+                            element={<Landing onStageChange={setForcedState} />}
+                          />
+                        </Routes>
+                      </Suspense>
                     </main>
                   </div>
                 </ReactLenis>

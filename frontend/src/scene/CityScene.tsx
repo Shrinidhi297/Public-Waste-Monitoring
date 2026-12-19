@@ -1,21 +1,12 @@
-import React, { Suspense, useState, useEffect } from 'react';
+import { Suspense, lazy, useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Canvas } from '@react-three/fiber';
-import * as THREE from 'three';
-import { WardPlatform } from './WardPlatform';
-import { CentralDepot } from './CentralDepot';
-import { Buildings } from './Buildings';
-import { Trees } from './Trees';
-import { Bins } from './Bins';
-import { GarbageTrucks } from './GarbageTrucks';
-import { FloatingParticles } from './FloatingParticles';
-import { CameraController } from './CameraController';
-import { Projector } from './Projector';
 import { CityPosterFallback } from './CityPosterFallback';
 import { SceneHUD } from './SceneHUD';
 import { AnchoredCard } from './AnchoredCard';
 import { BinState } from '../lib/constants';
 import { useBoardInteraction } from '../hooks/useBoardInteraction';
+
+const LazyCityCanvas3D = lazy(() => import('./CityCanvas3D'));
 
 interface CitySceneProps {
   forcedState?: BinState | null;
@@ -118,69 +109,17 @@ export function CityScene({ forcedState = null }: CitySceneProps) {
 
   return (
     <>
-      <div
-        className={`fixed inset-0 z-0 overflow-hidden transition-opacity duration-500 ${
-          isLandingPage ? 'opacity-100' : 'opacity-15 pointer-events-none'
-        }`}
-        style={{ pointerEvents: isLandingPage ? 'auto' : 'none' }}
-        aria-hidden="true"
-      >
-        <Canvas
-          aria-label="3D control board of municipal waste collection ward, bins, trucks and central depot. Objects are interactive."
-          dpr={isMobileDevice ? [1, 1.5] : [1, 2]} // Cap pixel ratio for mobile battery & crisp TV/desktop
-          shadows={{ type: THREE.PCFSoftShadowMap }}
-          camera={{ position: [14, 11, 14], fov: 38 }}
-          gl={{
-            antialias: true,
-            powerPreference: 'high-performance',
-            alpha: true,
-          }}
-          onPointerDown={(e) => {
-            // Click on empty board space closes open popup card
-            if (e.target === e.currentTarget) {
-              closeCard();
-            }
-          }}
-          onCreated={({ gl }) => {
-            gl.toneMapping = THREE.ACESFilmicToneMapping;
-            gl.toneMappingExposure = 1.05;
-          }}
-        >
-          <Suspense fallback={null}>
-            <CameraController reducedMotion={reducedMotion} />
-            <Projector cityOffsetX={cityOffsetX} />
-
-            {/* Lighting: Soft directional sunlight + hemisphere fill */}
-            <ambientLight intensity={0.5} />
-            <hemisphereLight args={['#e4f0e7', '#07170f', 0.65]} />
-            <directionalLight
-              castShadow
-              position={[16 + cityOffsetX, 22, 12]}
-              intensity={1.3}
-              shadow-mapSize-width={isMobileDevice ? 512 : 1024}
-              shadow-mapSize-height={isMobileDevice ? 512 : 1024}
-              shadow-camera-near={1}
-              shadow-camera-far={45}
-              shadow-camera-left={-12}
-              shadow-camera-right={12}
-              shadow-camera-top={12}
-              shadow-camera-bottom={-12}
-              shadow-bias={-0.0005}
-            />
-
-            {/* 3D Living Green City Board Elements */}
-            <group position={[cityOffsetX, -0.2, 0]}>
-              <WardPlatform reducedMotion={reducedMotion} />
-              <CentralDepot reducedMotion={reducedMotion} />
-              <Buildings />
-              <Trees />
-              <Bins forcedState={forcedState} reducedMotion={reducedMotion} />
-              <GarbageTrucks reducedMotion={reducedMotion} />
-              <FloatingParticles reducedMotion={reducedMotion} />
-            </group>
-          </Suspense>
-        </Canvas>
-      </div>
+      {isLandingPage && (
+        <Suspense fallback={<CityPosterFallback />}>
+          <LazyCityCanvas3D
+            forcedState={forcedState}
+            reducedMotion={reducedMotion}
+            cityOffsetX={cityOffsetX}
+            isLandingPage={isLandingPage}
+            onCloseCard={closeCard}
+          />
+        </Suspense>
+      )}
 
       {/* Screen-Space Anchored Popup Card for Clicked 3D Objects */}
       <AnchoredCard />
