@@ -29,6 +29,22 @@ const frontendDistDir = path.resolve(__dirname, '../frontend/dist');
 const frontendIndexPath = path.join(frontendDistDir, 'index.html');
 
 const app = express();
+const operationalMetrics = {
+  requests_total: 0,
+  errors_4xx: 0,
+  errors_5xx: 0,
+  started_at: new Date().toISOString(),
+};
+
+app.use((req, res, next) => {
+  operationalMetrics.requests_total += 1;
+  res.once('finish', () => {
+    if (res.statusCode >= 500) operationalMetrics.errors_5xx += 1;
+    else if (res.statusCode >= 400) operationalMetrics.errors_4xx += 1;
+  });
+  next();
+});
+
 app.use('/api/v1',requestContext);
 
 // Secure HTTP headers (allow external Clerk, Supabase, Google Fonts, and map tiles for the served SPA)
@@ -118,6 +134,12 @@ app.get('/health', (req, res) => {
     status: 'ok',
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
+    metrics: {
+      requests_total: operationalMetrics.requests_total,
+      errors_4xx: operationalMetrics.errors_4xx,
+      errors_5xx: operationalMetrics.errors_5xx,
+      started_at: operationalMetrics.started_at,
+    },
   });
 });
 

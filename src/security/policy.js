@@ -42,9 +42,12 @@ export function access(req, res, next) {
   next();
 }
 
+const SAFE_REQUEST_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function requestContext(req, res, next) {
   const path = req.originalUrl.split('?')[0].toLowerCase();
-  const requestId = randomUUID();
+  const incomingId = typeof req.headers['x-request-id'] === 'string' ? req.headers['x-request-id'].trim() : '';
+  const requestId = SAFE_REQUEST_ID_REGEX.test(incomingId) ? incomingId : randomUUID();
   res.locals.requestId = requestId;
   res.setHeader('X-Request-Id', requestId);
   res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=(), payment=()');
