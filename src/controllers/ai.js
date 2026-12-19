@@ -80,8 +80,16 @@ export async function classifyWasteImage(req, res, next) {
       data: {
         dominant_category: dominantCategory,
         category_name: dominantName,
-        method:'url_keyword_heuristic',
-        calibrated:false,
+        method: 'url_keyword_heuristic',
+        calibrated: false,
+        requires_human_review: true,
+        heuristic_notice:
+          'Estimated from photo URL keywords only. This is not a trained machine-learning model and does not inspect image pixels. A human reviewer must confirm category and priority.',
+        limitations: [
+          'Scores are uncalibrated static heuristic values, not statistical probabilities.',
+          'Raw image_base64 inputs are not analyzed; generic default values are returned when no URL keywords match.',
+          'No private photos or locations are sent to external AI services.',
+        ],
         confidence,
         is_overflow: isOverflow,
         suggested_priority: suggestedPriority,

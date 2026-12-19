@@ -189,6 +189,12 @@ export async function getOverviewAnalytics(req, res, next) {
         },
         ward_breakdown: wardResult.rows,
         active_personnel: personnel,
+        definitions: {
+          resolution_rate_percent:
+            'Resolved reports divided by eligible non-rejected, non-deleted reports, times 100.',
+          total_weight_kg:
+            'Sum of recorded weight_collected_kg across collection_records (all verification statuses).',
+        },
       },
     });
   } catch (err) {
@@ -338,6 +344,12 @@ export async function getWardCleanliness(req, res, next) {
       status: 'success',
       data: {
         wards,
+        definitions: {
+          cleanliness_score:
+            'Composite index (0-100): 40% resolution rate + 30% non-escalated SLA compliance + 30% current-cycle citizen satisfaction. When no ratings exist, the remaining 70 points are rescaled to 100 and avg_feedback_rating is null.',
+          empty_ward:
+            'Wards with zero non-rejected reports return null cleanliness_score and null cleanliness_grade.',
+        },
       },
     });
   } catch (err) {
