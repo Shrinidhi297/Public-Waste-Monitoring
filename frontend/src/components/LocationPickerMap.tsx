@@ -180,7 +180,12 @@ export function LocationPickerMap({
       data-lenis-prevent
     >
       {/* Leaflet Map DOM Container */}
-      <div ref={mapContainerRef} className="w-full h-56 sm:h-64 lg:h-72 3xl:h-80 z-0" />
+      <div
+        ref={mapContainerRef}
+        role="application"
+        aria-label="Interactive location picker map. Click or drag the marker to set coordinates, or use the manual coordinate fields below."
+        className="w-full h-56 sm:h-64 lg:h-72 3xl:h-80 z-0"
+      />
 
       {/* Map Header Floating Overlay */}
       <div className="absolute top-2.5 left-2.5 right-2.5 z-10 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">
@@ -197,10 +202,11 @@ export function LocationPickerMap({
             onClick={() =>
               setMapStyle((s) => (s === 'dark' ? 'streets' : s === 'streets' ? 'satellite' : 'dark'))
             }
+            aria-label={`Switch map style. Current style: ${mapStyle}`}
             className="p-1.5 px-2 rounded-full bg-[#06140f]/85 hover:bg-[#06140f] backdrop-blur-md border border-line text-ink text-xs transition-colors shadow-md flex items-center gap-1"
             title={`Current: ${mapStyle}. Click to switch view`}
           >
-            <Layers className="w-3.5 h-3.5 text-muted" />
+            <Layers className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
             <span className="text-[10px] font-mono uppercase">{mapStyle}</span>
           </button>
 
@@ -209,10 +215,11 @@ export function LocationPickerMap({
               type="button"
               onClick={onLocateMe}
               disabled={isLocating}
+              aria-label={isLocating ? 'Locating device GPS' : 'Center map on my GPS location'}
               className="p-1.5 px-2.5 rounded-full bg-accent hover:opacity-90 text-[#06140f] font-semibold text-xs transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50"
               title="Snap to device GPS location"
             >
-              <Crosshair className={`w-3.5 h-3.5 ${isLocating ? 'animate-spin' : ''}`} />
+              <Crosshair className={`w-3.5 h-3.5 ${isLocating ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
               <span className="text-[11px]">Center GPS</span>
             </button>
           )}
@@ -230,18 +237,20 @@ export function LocationPickerMap({
           <button
             type="button"
             onClick={() => mapInstanceRef.current?.zoomIn()}
+            aria-label="Zoom in map"
             className="w-9 h-9 sm:w-7 sm:h-7 rounded-md bg-[#06140f]/85 hover:bg-[#06140f] border border-line text-ink flex items-center justify-center transition-colors shadow-md"
             title="Zoom in"
           >
-            <ZoomIn className="w-3.5 h-3.5" />
+            <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={() => mapInstanceRef.current?.zoomOut()}
+            aria-label="Zoom out map"
             className="w-9 h-9 sm:w-7 sm:h-7 rounded-md bg-[#06140f]/85 hover:bg-[#06140f] border border-line text-ink flex items-center justify-center transition-colors shadow-md"
             title="Zoom out"
           >
-            <ZoomOut className="w-3.5 h-3.5" />
+            <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>

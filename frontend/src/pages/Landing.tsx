@@ -82,14 +82,14 @@ export function Landing({ onStageChange }: LandingProps) {
         <section className="space-y-6 sm:space-y-7">
           {/* Eyebrow badge */}
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.1] text-[10px] uppercase tracking-eyebrow font-semibold text-accent pointer-events-auto shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)]">
-            <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
+            <span className="w-1.5 h-1.5 rounded-full bg-accent motion-safe:animate-pulse" aria-hidden="true" />
             <span>Civic Audit Infrastructure • Ward 1</span>
           </div>
 
           {/* Interactive Hint Pill with Pulsing Dot */}
           <div className="block">
             <div className="inline-flex items-center gap-2.5 px-3.5 sm:px-4 py-2 rounded-full glass-panel text-[11px] sm:text-xs font-medium text-ink pointer-events-auto border border-white/[0.1] shadow-lg max-w-full">
-              <span className="w-2 h-2 rounded-full bg-accent animate-ping shrink-0" />
+              <span className="w-2 h-2 rounded-full bg-accent motion-safe:animate-ping shrink-0" aria-hidden="true" />
               <span>Tap a bin, truck or the depot on the board</span>
             </div>
           </div>
@@ -194,6 +194,7 @@ export function Landing({ onStageChange }: LandingProps) {
                         <div
                           className="w-7 h-7 rounded-lg flex items-center justify-center text-ink shadow-sm"
                           style={{ backgroundColor: cfg.color }}
+                          aria-hidden="true"
                         >
                           <Icon className="w-3.5 h-3.5" />
                         </div>

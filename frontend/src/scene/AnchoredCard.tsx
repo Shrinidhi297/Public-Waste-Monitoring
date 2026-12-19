@@ -19,10 +19,19 @@ export function AnchoredCard() {
     getLiveBinState,
   } = useBoardInteraction();
 
-  // Close card on route changes
+  // Close card on route changes or Escape key
   useEffect(() => {
     closeCard();
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (!selectedTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeCard();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedTarget, closeCard]);
 
   const { reports } = useReports();
   const [viewport, setViewport] = useState(() => ({
@@ -80,11 +89,12 @@ export function AnchoredCard() {
           </span>
         </div>
         <button
+          type="button"
           onClick={closeCard}
           aria-label="Close card"
-          className="p-1 rounded-full text-muted hover:text-ink hover:bg-glass transition-colors"
+          className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full text-muted hover:text-ink hover:bg-glass transition-colors"
         >
-          <X className="w-4 h-4" />
+          <X className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
 

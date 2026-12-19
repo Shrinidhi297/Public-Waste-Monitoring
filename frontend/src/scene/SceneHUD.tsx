@@ -76,6 +76,11 @@ export function SceneHUD({ counts: fallbackCounts, activeForcedState = null, tot
 
   return (
     <>
+      {/* Screen-reader live summary for status telemetry changes */}
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {`${role === 'admin' ? 'Municipal Live' : 'My reports'}: ${realtimeCounts.Reported} Reported, ${realtimeCounts.Assigned} Assigned, ${realtimeCounts['Proof uploaded']} Proof uploaded, ${realtimeCounts.Verified} Verified.`}
+      </div>
+
       {/* Compact Mobile Telemetry Bar (iPhone / Android) — hides when bottom sheet is open */}
       {!selectedTarget && (
         <aside
@@ -85,7 +90,7 @@ export function SceneHUD({ counts: fallbackCounts, activeForcedState = null, tot
           <div className="pointer-events-auto max-w-full rounded-full p-1 bg-white/[0.04] border border-white/[0.09] shadow-[0_12px_36px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.06] backdrop-blur-xl">
             <div className="glass-panel rounded-full px-3 py-1.5 flex items-center gap-2 text-[11px] border-0 overflow-x-auto">
               <div className="flex items-center gap-1.5 pr-2 border-r border-line/80 shrink-0">
-                <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
+                <span className="w-2 h-2 rounded-full bg-accent motion-safe:animate-pulse" aria-hidden="true" />
                 <span className="font-headline font-bold text-ink text-[10px] whitespace-nowrap">
                   {role === 'admin' ? 'Live' : 'My reports'}
                 </span>
@@ -130,8 +135,8 @@ export function SceneHUD({ counts: fallbackCounts, activeForcedState = null, tot
           <div className="glass-panel rounded-full px-3.5 py-1.5 flex items-center gap-3 text-xs border-0">
             {/* Real-time Live Telemetry Header */}
             <div className="flex items-center gap-2 pr-3 border-r border-line/80 font-headline font-bold text-ink">
-              <div className="relative flex items-center justify-center w-2.5 h-2.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-accent animate-ping absolute opacity-70" />
+              <div className="relative flex items-center justify-center w-2.5 h-2.5" aria-hidden="true">
+                <span className="w-2.5 h-2.5 rounded-full bg-accent motion-safe:animate-ping absolute opacity-70" />
                 <span className="w-2 h-2 rounded-full bg-accent relative" />
               </div>
               <div className="flex items-baseline gap-1.5">

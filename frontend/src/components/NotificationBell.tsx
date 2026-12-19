@@ -13,8 +13,10 @@ export function NotificationBell() {
   const [live, setLive] = useState(false);
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const [latestToast, setLatestToast] = useState<AppNotification | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const bellButtonRef = useRef<HTMLButtonElement>(null);
 
   const toggleSound = () => {
     const next = !soundOn;
@@ -62,11 +64,25 @@ export function NotificationBell() {
     };
   }, [effectiveRole, userId, isLoaded]);
 
+  // Close dropdown on Escape key and return focus to bell trigger
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+        bellButtonRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen]);
+
   const handleMarkRead = async (id: string) => {
+    setActionError(null);
     try {
       await api.markNotificationRead(id, userId, effectiveRole);
     } catch (e) {
-      alert(String(e));
+      setActionError(e instanceof Error ? e.message : 'Unable to mark notification as read.');
       return;
     }
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
@@ -74,10 +90,11 @@ export function NotificationBell() {
   };
 
   const handleMarkAllRead = async () => {
+    setActionError(null);
     try {
       await api.markAllNotificationsRead(effectiveRole, userId);
     } catch (e) {
-      alert(String(e));
+      setActionError(e instanceof Error ? e.message : 'Unable to mark all notifications as read.');
       return;
     }
     setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
@@ -129,20 +146,25 @@ export function NotificationBell() {
 
   return (
     <div className="relative inline-block" ref={dropdownRef}>
-      {/* Real-time floating toast popup */}
+      {/* Real-time floating toast popup with polite live-region announcement */}
+      <div aria-live="polite" aria-atomic="true">
       {latestToast && (
-        <div className="fixed top-[max(5rem,calc(env(safe-area-inset-top)+4rem))] left-3 right-3 sm:left-auto sm:right-8 sm:max-w-sm sm:w-full z-50 animate-in fade-in slide-in-from-top-4 duration-300 pointer-events-auto">
+        <div
+          role="status"
+          className="fixed top-[max(5rem,calc(env(safe-area-inset-top)+4rem))] left-3 right-3 sm:left-auto sm:right-8 sm:max-w-sm sm:w-full z-50 animate-in fade-in slide-in-from-top-4 duration-300 pointer-events-auto"
+        >
           <div className="p-3.5 sm:p-4 rounded-2xl glass-panel shadow-2xl border border-accent/40 bg-panel/95 backdrop-blur-xl flex items-start gap-3">
-            <span className="text-2xl select-none">{getTypeBadge(latestToast.type).icon}</span>
+            <span className="text-2xl select-none" aria-hidden="true">{getTypeBadge(latestToast.type).icon}</span>
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-accent">
                   {getTypeBadge(latestToast.type).label}
                 </span>
                 <button
+                  type="button"
                   onClick={() => setLatestToast(null)}
-                  className="text-muted hover:text-ink p-0.5 rounded-md"
-                  aria-label="Dismiss toast"
+                  className="text-muted hover:text-ink p-1 rounded-md"
+                  aria-label="Dismiss notification toast"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -153,25 +175,33 @@ export function NotificationBell() {
           </div>
         </div>
       )}
+      </div>
 
       {/* Bell Icon Button */}
       <button
+        ref={bellButtonRef}
+        type="button"
         onClick={() => {
-          setIsOpen((prev) => {
-            return !prev;
-          });
+          setActionError(null);
+          setIsOpen((prev) => !prev);
         }}
-        className={`relative p-2 rounded-xl transition-all border ${
+        className={`relative p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl transition-all border ${
           isOpen
             ? 'bg-accent/15 border-accent text-accent shadow-[0_0_15px_rgba(20,184,138,0.25)]'
             : 'bg-glass border-line hover:border-accent/40 text-ink/80 hover:text-ink hover:bg-glass/80'
         }`}
-        aria-label="Notifications"
+        aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
+        aria-expanded={isOpen}
+        aria-haspopup="true"
+        aria-controls="notifications-popover"
         title={live ? 'Notifications · Live' : 'Notifications · Polling every 30 seconds'}
       >
-        <Bell className="w-4 h-4" />
+        <Bell className="w-4 h-4" aria-hidden="true" />
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-accent text-bg text-[10px] font-extrabold flex items-center justify-center shadow-md animate-pulse">
+          <span
+            aria-hidden="true"
+            className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-accent text-bg text-[10px] font-extrabold flex items-center justify-center shadow-md motion-safe:animate-pulse"
+          >
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
@@ -179,7 +209,12 @@ export function NotificationBell() {
 
       {/* Dropdown Popover */}
       {isOpen && (
-        <div className="fixed top-[max(4.75rem,calc(env(safe-area-inset-top)+3.75rem))] left-3 right-3 sm:absolute sm:top-full sm:left-auto sm:right-0 sm:w-96 sm:mt-2 rounded-2xl glass-panel border border-line/80 shadow-2xl bg-panel/95 backdrop-blur-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <div
+          id="notifications-popover"
+          role="region"
+          aria-label="Notifications panel"
+          className="fixed top-[max(4.75rem,calc(env(safe-area-inset-top)+3.75rem))] left-3 right-3 sm:absolute sm:top-full sm:left-auto sm:right-0 sm:w-96 sm:mt-2 rounded-2xl glass-panel border border-line/80 shadow-2xl bg-panel/95 backdrop-blur-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+        >
           {/* Header */}
           <div className="p-3.5 px-4 border-b border-line flex items-center justify-between bg-glass/50">
             <div className="flex items-center gap-2">
@@ -236,18 +271,29 @@ export function NotificationBell() {
             </div>
           </div>
 
+          {/* Inline error banner instead of blocking alert() */}
+          {actionError && (
+            <div role="alert" className="px-4 py-2 text-xs bg-red-500/15 text-red-400 border-b border-red-500/30 flex items-center justify-between gap-2">
+              <span className="truncate">{actionError}</span>
+              <button type="button" onClick={() => setActionError(null)} aria-label="Dismiss error" className="p-0.5 hover:text-red-300">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {/* List */}
           <div className="max-h-[min(20rem,calc(100dvh-8.5rem))] overflow-y-auto divide-y divide-line/40 overscroll-contain">
             {notifications.length === 0 ? (
               <div className="p-8 text-center text-muted space-y-2">
-                <Sparkles className="w-8 h-8 mx-auto text-muted/40 stroke-1" />
+                <Sparkles className="w-8 h-8 mx-auto text-muted/40 stroke-1" aria-hidden="true" />
                 <p className="text-xs">No notifications yet for this role.</p>
               </div>
             ) : (
               notifications.map((notif) => {
                 const badge = getTypeBadge(notif.type);
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={notif.id}
                     onClick={async () => {
                       if (!notif.is_read) await handleMarkRead(notif.id);
@@ -260,13 +306,13 @@ export function NotificationBell() {
                         );
                       }
                     }}
-                    className={`p-3.5 px-4 transition-colors cursor-pointer flex items-start gap-3 ${
+                    className={`w-full text-left p-3.5 px-4 transition-colors cursor-pointer flex items-start gap-3 ${
                       notif.is_read
                         ? 'opacity-65 hover:opacity-100 hover:bg-glass/40'
                         : 'bg-accent/5 hover:bg-accent/10'
                     }`}
                   >
-                    <span className="text-xl select-none mt-0.5">{badge.icon}</span>
+                    <span className="text-xl select-none mt-0.5" aria-hidden="true">{badge.icon}</span>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
                         <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${badge.bg}`}>
@@ -282,10 +328,10 @@ export function NotificationBell() {
                     {!notif.is_read && (
                       <span
                         className="w-2 h-2 rounded-full bg-accent mt-1.5 shrink-0 shadow-[0_0_8px_rgba(20,184,138,0.6)]"
-                        title="Unread"
+                        aria-label="Unread"
                       />
                     )}
-                  </div>
+                  </button>
                 );
               })
             )}

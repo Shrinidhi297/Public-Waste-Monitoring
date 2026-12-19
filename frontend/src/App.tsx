@@ -66,6 +66,17 @@ function ClerkWrapper({ children }: { children: React.ReactNode }) {
 export function App() {
   // Shared state: when user centers/interacts with stages on the landing page, 3D bins synchronize!
   const [forcedState, setForcedState] = useState<BinState | null>(null);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -77,13 +88,16 @@ export function App() {
                 <ReactLenis
                   root
                   options={{
-                    lerp: 0.08,
-                    duration: 1.2,
-                    smoothWheel: true,
+                    lerp: prefersReducedMotion ? 1 : 0.08,
+                    duration: prefersReducedMotion ? 0 : 1.2,
+                    smoothWheel: !prefersReducedMotion,
                     syncTouch: false,
                   }}
                 >
                   <ScrollResetOnNavigate />
+                  <a href="#main-content" className="skip-link">
+                    Skip to main content
+                  </a>
                   <div className="relative min-h-screen min-h-[100dvh] bg-bg text-ink font-body selection:bg-accent selection:text-ink">
                     {/* Persistent 3D Hero City Canvas behind all pages */}
                     <CityScene forcedState={forcedState} />
@@ -92,7 +106,7 @@ export function App() {
                     <Navbar />
 
                     {/* Main Content Area */}
-                    <main className="relative z-10 pointer-events-none">
+                    <main id="main-content" tabIndex={-1} className="relative z-10 pointer-events-none focus:outline-none">
                       <Routes>
                         <Route
                           path="/"

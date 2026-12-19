@@ -98,13 +98,14 @@ export function Navbar() {
           </div>
 
           {/* Navigation Links with Floating Pill Styling & Single-Line No-Wrap Typography */}
-          <nav className="hidden md:flex items-center gap-1 text-xs font-semibold">
+          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-1 text-xs font-semibold">
             {navLinks.map((item) => {
               const isActive = location.pathname === item.to;
               return (
                 <Link
                   key={item.to}
                   to={item.to}
+                  aria-current={isActive ? 'page' : undefined}
                   className={`px-3.5 py-1.5 rounded-full whitespace-nowrap transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                     isActive ? item.activeColor : 'text-muted hover:text-ink hover:bg-glass'
                   }`}
@@ -161,12 +162,14 @@ export function Navbar() {
 
           {/* Mobile navigation toggle */}
           <button
+            type="button"
             onClick={() => setMobileMenuOpen((o) => !o)}
-            aria-label="Toggle mobile menu"
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
             aria-expanded={mobileMenuOpen}
-            className="md:hidden p-2.5 rounded-full glass-card text-muted hover:text-ink transition-colors flex items-center justify-center"
+            aria-controls="mobile-navigation-drawer"
+            className="md:hidden p-2.5 min-w-[44px] min-h-[44px] rounded-full glass-card text-muted hover:text-ink transition-colors flex items-center justify-center"
           >
-            {mobileMenuOpen ? <X className="w-3.5 h-3.5" /> : <Menu className="w-3.5 h-3.5" />}
+            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>
         </div>
       </div>
@@ -174,13 +177,18 @@ export function Navbar() {
 
     {/* Mobile Navigation Dropdown Drawer with Dynamic RBAC Links */}
     {mobileMenuOpen && (
-      <div className="md:hidden mt-2 p-2.5 rounded-2xl glass-panel border border-line bg-panel/95 backdrop-blur-2xl shadow-2xl flex flex-col gap-1 max-h-[calc(100dvh-6rem)] overflow-y-auto animate-in fade-in slide-in-from-top-2 duration-200">
+      <nav
+        id="mobile-navigation-drawer"
+        aria-label="Mobile navigation"
+        className="md:hidden mt-2 p-2.5 rounded-2xl glass-panel border border-line bg-panel/95 backdrop-blur-2xl shadow-2xl flex flex-col gap-1 max-h-[calc(100dvh-6rem)] overflow-y-auto animate-in fade-in slide-in-from-top-2 duration-200"
+      >
         {navLinks.map((item) => {
           const isActive = location.pathname === item.to;
           return (
             <Link
               key={item.to}
               to={item.to}
+              aria-current={isActive ? 'page' : undefined}
               onClick={() => setMobileMenuOpen(false)}
               className={`px-4 py-3 min-h-[44px] rounded-xl text-xs font-semibold flex items-center justify-between transition-all ${
                 isActive ? item.activeColor : 'text-muted hover:text-ink hover:bg-glass'
@@ -197,7 +205,7 @@ export function Navbar() {
             </Link>
           );
         })}
-      </div>
+      </nav>
     )}
   </header>
   );
