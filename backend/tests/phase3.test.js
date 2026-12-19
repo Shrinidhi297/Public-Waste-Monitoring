@@ -1,8 +1,8 @@
-import { binStates } from '../frontend/src/lib/workflow.ts';
+import { binStates } from '../../frontend/src/lib/workflow.ts';
 import { sanitizeCsvField } from '../src/controllers/reports.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { progress, summarize, queue, defaults } from '../frontend/src/lib/workflow.ts';
+import { progress, summarize, queue, defaults } from '../../frontend/src/lib/workflow.ts';
 import { containsPoint, checkBoundary, deadline, sameRequest } from '../src/services/workflow.js';
 import { calculateDistanceMeters, findNearbyActiveReports } from '../src/services/duplicateDetection.js';
 

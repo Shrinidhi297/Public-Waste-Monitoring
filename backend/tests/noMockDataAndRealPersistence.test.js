@@ -113,9 +113,9 @@ describe('Public Waste Collection Monitoring System Mock Data Removal & Real Per
       assert.ok(mockDataContent.includes('INITIAL_NOTIFICATIONS: AppNotification[] = [];'), 'INITIAL_NOTIFICATIONS must be empty');
     }
 
-    const functionsDir = fs.existsSync(path.resolve('supabase', 'functions'))
-      ? path.resolve('supabase', 'functions')
-      : path.resolve('backend', 'supabase', 'functions');
+    const functionsDir = fs.existsSync(path.resolve('database', 'supabase', 'functions'))
+      ? path.resolve('database', 'supabase', 'functions')
+      : path.resolve('supabase', 'functions');
 
     const edgeReports = fs.readFileSync(path.join(functionsDir, 'reports', 'index.ts'), 'utf8');
     assert.ok(edgeReports.includes('getDbClient') || edgeReports.includes('withTransaction'), 'Edge reports function must query real database');

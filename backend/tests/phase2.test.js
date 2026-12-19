@@ -301,7 +301,7 @@ test('Oversized request rejected before SQL', async () => {
   assert.equal(res.status, 413);
 });
 test('Browser draft expiry, account switch, discard and sign out', async (t) => {
-  const { readDraft, storeDraft, discardDraft, clearDrafts } = await import('../frontend/src/lib/drafts.ts');
+  const { readDraft, storeDraft, discardDraft, clearDrafts } = await import('../../frontend/src/lib/drafts.ts');
   class Memory {
     setItem(k, v) {
       this[k] = v;

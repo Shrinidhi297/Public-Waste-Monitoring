@@ -9,13 +9,13 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const rootDir = resolve(__dirname, '..');
+const rootDir = resolve(__dirname, '../..');
 const frontendDir = resolve(rootDir, 'frontend');
 
 console.log('\n🌿 Starting Public Waste Monitoring System Dev Environment...\n');
 
 // 1. Start backend server
-const backend = spawn('node', ['--watch', 'src/server.js'], {
+const backend = spawn('node', ['--watch', 'backend/src/server.js'], {
   cwd: rootDir,
   shell: true,
   stdio: ['inherit', 'pipe', 'pipe'],

@@ -6,20 +6,10 @@ This directory contains the database schema migrations, seed scripts, and SQL de
 
 ```text
 database/
-├── migrations/          # Numbered SQL migration files executed sequentially
-│   ├── 001_initial_schema.sql
-│   ├── 002_bins_and_assignments.sql
-│   ├── 003_collection_records.sql
-│   ├── 004_drop_collection_photos.sql
-│   ├── 005_audit_logs.sql
-│   ├── 006_reports_status_check.sql
-│   ├── 007_ward_boundaries.sql
-│   ├── 008_assignments_ward_id.sql
-│   ├── 009_clerk_auth_integration.sql
-│   ├── 010_create_supervisor_ward_assignments.sql
-│   └── 011_create_supervisor_ward_assignment_history.sql
-└── seeds/
-    └── dev_seed.sql     # Development-only reference data and test fixtures
+├── migrations/          # Authoritative numbered SQL migrations (001–019)
+├── seeds/
+│   └── dev_seed.sql     # Development-only reference data and test fixtures
+└── supabase/            # Supabase config, private bucket SQL, and legacy Edge archive
 ```
 
 ## Running Migrations

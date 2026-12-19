@@ -28,7 +28,7 @@ test('phase 1: integrated PostgreSQL lifecycle', async (t) => {
   await db.exec(
     'CREATE SCHEMA storage; CREATE TABLE storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);',
   );
-  const storageSQL = readFileSync('supabase/schema_and_seed.sql', 'utf8');
+  const storageSQL = readFileSync('database/supabase/schema_and_seed.sql', 'utf8');
   await db.exec(storageSQL);
   await db.exec(storageSQL);
   assert.equal((await query('SELECT public FROM storage.buckets')).rows[0].public, false);

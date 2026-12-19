@@ -25,7 +25,7 @@ import aiRouter from './routes/ai.js';
 import uploadsRouter from './routes/uploads.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const frontendDistDir = path.resolve(__dirname, '../frontend/dist');
+const frontendDistDir = path.resolve(__dirname, '../../frontend/dist');
 const frontendIndexPath = path.join(frontendDistDir, 'index.html');
 
 const app = express();

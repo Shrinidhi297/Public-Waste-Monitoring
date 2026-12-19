@@ -1,8 +1,8 @@
-﻿import { describe, it, beforeEach } from 'node:test';
+import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { handleRequest as handleReportsRequest } from '../supabase/functions/reports/index.ts';
-import { handleRequest as handleAdminRequest } from '../supabase/functions/admin/index.ts';
-import { resetTokenVerifier, setTokenVerifier } from '../supabase/functions/_shared/auth.ts';
+import { handleRequest as handleReportsRequest } from '../../database/supabase/functions/reports/index.ts';
+import { handleRequest as handleAdminRequest } from '../../database/supabase/functions/admin/index.ts';
+import { resetTokenVerifier, setTokenVerifier } from '../../database/supabase/functions/_shared/auth.ts';
 
 const MOCK_ENV = {
   NODE_ENV: 'test',

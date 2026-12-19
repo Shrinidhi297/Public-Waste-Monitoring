@@ -1,8 +1,8 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { handleRequest as handleWardsRequest } from '../supabase/functions/wards/index.ts';
-import { handleRequest as handleCategoriesRequest } from '../supabase/functions/categories/index.ts';
-import { setDbClient, resetDbClient } from '../supabase/functions/_shared/db.ts';
+import { handleRequest as handleWardsRequest } from '../../database/supabase/functions/wards/index.ts';
+import { handleRequest as handleCategoriesRequest } from '../../database/supabase/functions/categories/index.ts';
+import { setDbClient, resetDbClient } from '../../database/supabase/functions/_shared/db.ts';
 
 const sampleWardId = '22222222-2222-2222-2222-222222222222';
 const sampleCategoryId = '44444444-4444-4444-4444-444444444444';

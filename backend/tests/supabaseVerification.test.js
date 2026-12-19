@@ -1,8 +1,8 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { handleRequest } from '../supabase/functions/verification/index.ts';
-import { setTokenVerifier, resetTokenVerifier } from '../supabase/functions/_shared/auth.ts';
-import { setDbClient, resetDbClient } from '../supabase/functions/_shared/db.ts';
+import { handleRequest } from '../../database/supabase/functions/verification/index.ts';
+import { setTokenVerifier, resetTokenVerifier } from '../../database/supabase/functions/_shared/auth.ts';
+import { setDbClient, resetDbClient } from '../../database/supabase/functions/_shared/db.ts';
 
 const sampleSupervisorProfileId = '33333333-3333-3333-3333-333333333333';
 const sampleAdminProfileId = '44444444-4444-4444-4444-444444444444';

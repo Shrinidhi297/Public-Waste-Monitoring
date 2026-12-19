@@ -1,7 +1,7 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { handleRequest, setWebhookVerifier, resetWebhookVerifier } from '../supabase/functions/clerk-webhook/index.ts';
-import { setDbClient, resetDbClient } from '../supabase/functions/_shared/db.ts';
+import { handleRequest, setWebhookVerifier, resetWebhookVerifier } from '../../database/supabase/functions/clerk-webhook/index.ts';
+import { setDbClient, resetDbClient } from '../../database/supabase/functions/_shared/db.ts';
 
 const testEnv = {
   NODE_ENV: 'test',

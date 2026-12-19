@@ -4,8 +4,8 @@ import {
   handleRequest,
   setTokenVerifier,
   resetTokenVerifier,
-} from '../supabase/functions/driver-assignment-details/index.ts';
-import { setDbClient, resetDbClient } from '../supabase/functions/driver-assignment-details/db.ts';
+} from '../../database/supabase/functions/driver-assignment-details/index.ts';
+import { setDbClient, resetDbClient } from '../../database/supabase/functions/driver-assignment-details/db.ts';
 
 const sampleDriverProfileId = '11111111-1111-1111-1111-111111111111';
 const sampleDriver2ProfileId = '22222222-2222-2222-2222-222222222222';

@@ -25,7 +25,7 @@ import { createPool } from '../src/config/database.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export const MIGRATIONS_DIR = resolve(__dirname, '..', 'migrations');
+export const MIGRATIONS_DIR = resolve(__dirname, '../..', 'database', 'migrations');
 
 /**
  * 64-bit signed integer used as an advisory lock key.
