@@ -7,3 +7,6 @@ Baseline, tokens, route policies, ownership, database, evidence, webhooks, reque
 
 ## Phase 3
 The 16 local workflow workstreams and acceptance evidence are indexed in [Phase 3](../docs/PHASE3.md). Hosted deployment remains separate.
+
+## Phases 4–8
+UI/UX & accessibility, bundle/3D code splitting, deterministic routing & honest AI/analytics disclosures, operational readiness & runbook, and final acceptance docs are indexed in [Phases 4–8 Summary](../docs/PHASES_4_8_SUMMARY.md) and [Operator Runbook](../docs/RUNBOOK.md).

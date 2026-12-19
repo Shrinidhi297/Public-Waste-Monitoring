@@ -1,3 +1,5 @@
+> **Phases 4–8 completion** — See [summary & acceptance checklist](docs/PHASES_4_8_SUMMARY.md) and the [operator runbook](docs/RUNBOOK.md).
+
 > **Phase 3 workflow** — See [operating rules and changes](docs/PHASE3.md), [local testing](docs/LOCAL_TESTING.md) and [migration 019 handover](docs/ADMIN_HANDOVER.md).
 
 > **Phase 2 security** — Start with the [local checks and administrator handover](docs/PHASE2.md). Migration 018 and dedicated database roles are required for production.
