@@ -1,3 +1,4 @@
+import { ReportCamera } from '../components/ReportCamera';
 import { wardless } from '../lib/api';
 import { readDraft, storeDraft, discardDraft } from '../lib/drafts';
 import React, { useState, useEffect } from 'react';
@@ -63,12 +64,16 @@ export function CitizenReport() {
   const { reports: authorizedReports, createReport } = useReports();
   const { userId } = useAuthRole();
 
+  const guest = wardless && !userId;
+  const [guestReceipt, setGuestReceipt] = useState('');
   const reports = authorizedReports.filter((r) => r.reporter_id === userId);
   const [draft] = useState(() => readDraft(userId));
   const [wards, setWards] = useState<Awaited<ReturnType<typeof api.getWards>>>([]);
   const [categories, setCategories] = useState<Awaited<ReturnType<typeof api.getCategories>>>([]);
   const [ward, setWard] = useState<string>(draft.ward || '');
   const [category, setCategory] = useState<string>(draft.category || '');
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const fileInput = React.useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState<File>();
   const [requestKey, setRequestKey] = useState<string>(draft.key || crypto.randomUUID());
   const [saved, setSaved] = useState(!!draft.key);
@@ -195,7 +200,7 @@ export function CitizenReport() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting || locating) return;
+    if (submitting || locating || cameraOpen) return;
     setNotice('');
     if (!pinned) {
       setShowMap(true);
@@ -213,7 +218,7 @@ export function CitizenReport() {
       setNotice(wardless ? 'Choose a category, address and photo.' : 'Choose a ward, category, address and photo.');
       return;
     }
-    saveDraft();
+    if (!guest) saveDraft();
     if (!navigator.onLine) {
       setNotice('Offline. Your report has not been submitted. Retry when connected.');
       return;
@@ -224,30 +229,28 @@ export function CitizenReport() {
     const finalDescription = description.trim() || `${issueConfig.label}: ${issueConfig.desc} at ${address}`;
 
     try {
-      const duplicate = await api.duplicate({ latitude, longitude, category_id: category });
-      if (
-        duplicate.is_duplicate &&
-        !confirm('There is already a nearby report. Continue with this submission?')
-      )
-        return;
-      setUploadingPhoto(true);
-      const path =
-        pendingUpload.current?.file === photo ? pendingUpload.current.path : await api.uploadPhotoFile(photo);
-      pendingUpload.current = { file: photo, path };
-      setUploadingPhoto(false);
-      const receipt = await createReport({
-        idempotency_key: requestKey,
-        ...(wardless ? {} : { ward_id: ward }),
-        category_id: category,
-        latitude,
-        longitude,
-        address_description: address,
-        description: finalDescription,
-        photo_url: path,
-        priority: issueConfig.priority,
-      });
-
-      discardDraft(userId);
+      const fields = { idempotency_key: requestKey, category_id: category, latitude, longitude,
+        address_description: address, description: finalDescription, priority: issueConfig.priority };
+      let receipt: {report_number: string};
+      if (guest) {
+        setUploadingPhoto(true);
+        receipt = await api.submitGuest(fields, photo);
+        setGuestReceipt(receipt.report_number);
+      } else {
+        const duplicate = await api.duplicate({ latitude, longitude, category_id: category });
+        if (
+          duplicate.is_duplicate &&
+          !confirm('There is already a nearby report. Continue with this submission?')
+        )
+          return;
+        setUploadingPhoto(true);
+        const path =
+          pendingUpload.current?.file === photo ? pendingUpload.current.path : await api.uploadPhotoFile(photo);
+        pendingUpload.current = { file: photo, path };
+        setUploadingPhoto(false);
+        receipt = await createReport({ ...fields, ...(wardless ? {} : {ward_id: ward}), photo_url: path });
+        discardDraft(userId);
+      }
       setSaved(false);
       setPhoto(undefined);
       setRequestKey(crypto.randomUUID());
@@ -535,25 +538,64 @@ export function CitizenReport() {
                 Step 3: Photo and details
               </label>
 
-              <input
-                type="file"
-                key={requestKey}
-                accept="image/jpeg,image/png,image/webp"
-                disabled={submitting}
-                onChange={(e) => setPhoto(e.target.files?.[0])}
-              />
-              <button type="button" className="text-accent underline" onClick={saveDraft}>
-                Save draft
-              </button>
-              {/* Photo preview */}
-              {photoUrl && (
-                <div className="relative w-full h-36 rounded-2xl overflow-hidden border border-line bg-bg/50">
-                  <img src={photoUrl} alt="Dustbin Preview" className="w-full h-full object-cover" />
-                  <span className="absolute bottom-2 right-2 px-2.5 py-1 rounded-lg bg-bg/85 backdrop-blur-md text-[10px] font-mono text-ink">
-                    Photo attached
-                  </span>
-                </div>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setCameraOpen(true)}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-accent bg-accent/10 px-2 min-h-12 text-sm font-bold text-ink hover:bg-accent/20 disabled:opacity-50"
+                >
+                  <Camera size={18} />
+                  {photo ? 'Retake photo' : 'Take photo'}
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => fileInput.current?.click()}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-line min-h-12 px-2 text-sm font-bold text-ink hover:bg-ink/5 disabled:opacity-50"
+                >
+                  <Upload size={18} />
+                  Choose file
+                </button>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  hidden
+                  accept="image/jpeg,image/png,image/webp"
+                  disabled={submitting}
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    if (file) setPhoto(file);
+                    event.currentTarget.value = '';
+                  }}
+                />
+              </div>
+              {cameraOpen && (
+                <ReportCamera
+                  onCancel={() => setCameraOpen(false)}
+                  onCapture={(file) => {
+                    setPhoto(file);
+                    setCameraOpen(false);
+                  }}
+                />
               )}
+              {photoUrl ? (
+                <div className="overflow-hidden rounded-2xl border border-line bg-bg/50">
+                  <img src={photoUrl} alt="Waste report photo preview" className="w-full max-h-64 object-contain" />
+                  <div className="flex items-center justify-between px-3 text-xs">
+                    <span role="status" className="flex items-center gap-2">
+                      <CheckCircle2 size={16} className="text-accent" /> Photo attached
+                    </span>
+                    <button type="button" disabled={submitting} onClick={() => setPhoto(undefined)}
+                      className="min-h-11 font-semibold underline">Remove photo</button>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-muted">Take a photo or choose a JPEG, PNG or WebP up to 5 MB.</p>
+              )}
+              {!guest && <button type="button" className="text-accent underline" onClick={saveDraft}>
+                Save draft
+              </button>}
 
               {/* Description Input */}
               <div>
@@ -570,7 +612,7 @@ export function CitizenReport() {
             {/* Submit Button */}
             <button
               type="submit"
-              disabled={submitting || locating}
+              disabled={submitting || locating || cameraOpen}
               className="w-full py-3.5 min-h-[48px] px-6 rounded-2xl font-headline font-bold text-sm bg-accent hover:bg-accent/90 text-bg shadow-lg hover:shadow-[0_0_25px_rgba(20,184,138,0.4)] transition-all cursor-pointer flex items-center justify-center gap-2"
             >
               {submitting ? (
@@ -589,7 +631,14 @@ export function CitizenReport() {
         </div>
 
         {/* Right Column: "My Dustbin Reports" Tracking (5 cols) */}
-        <div className="lg:col-span-5 space-y-4">
+        {guest ? (
+          <aside className="lg:col-span-5 glass-panel rounded-2xl p-5 self-start space-y-3">
+            <h3 className="font-bold">Report as a guest</h3>
+            <p className="text-sm">No account needed. Save your report number after submitting. Guest reports won’t appear in an account history.</p>
+            {guestReceipt && <p role="status" className="font-semibold break-all">Report received · {guestReceipt}</p>}
+            <a className="text-accent underline" href="/sign-in">Sign in before submitting to track progress</a>
+          </aside>
+        ) : <div className="lg:col-span-5 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="font-headline font-bold text-lg text-ink">My Reported Dustbins</h3>
             <span className="text-xs font-mono text-muted">{reports.length} total</span>
@@ -720,7 +769,7 @@ export function CitizenReport() {
               );
             })}
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   );

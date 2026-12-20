@@ -12,11 +12,15 @@ async function call(token, path, data) {
     body:JSON.stringify(data),
   });
   if (response.ok) return response.json();
+  if (response.status === 429) fail(429,'Try again in a minute.');
   if (response.status === 401) fail(401,'Supabase did not accept this Clerk session.');
   if (response.status === 403) fail(403,'Access denied by the project.');
   if (response.status === 409) fail(409,'The record changed. Refresh and retry.');
   if (response.status === 400) fail(400,'Check the submitted details or upload the photo again.');
   throw Object.assign(Error('Unavailable'),{code:'WARDLESS_UNAVAILABLE'});
+}
+export function guestReceipt(payload) {
+  return call(null,'/rest/v1/rpc/pwm_guest_report_v1',{payload});
 }
 export function rpc(token,action,payload={}) {
   return call(token,'/rest/v1/rpc/pwm_wardless_v1',{action,payload});
@@ -50,6 +54,7 @@ async function photos(token,rows) {
   for(const row of rows) for(const field of fields) {
     const path=row[field];
     if(!path) continue;
+    if(field==='photo_url' && row.reporter_id===null && path.startsWith('data:image/jpeg;base64,')) continue;
     if(path.startsWith(base.origin+'/storage/v1/object/public/waste-photos/')) continue;
     row[field]=links.get(path)||null;
     if(!row[field])row.media_unavailable=true;

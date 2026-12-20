@@ -1,3 +1,4 @@
+import {guestReports} from './routes/guestReports.js';
 import {wardless,wardlessRoutes,wardlessReady} from './services/wardless.js';
 import { referenceHealth, usePublicReference } from './services/supabaseReference.js';
 import {access,requestContext,limitOperations,validateInput} from './security/policy.js';
@@ -113,6 +114,7 @@ app.use(
 );
 
 app.use('/api/v1',createRateLimiter({windowMs:60000,max:300,keyPrefix:'api'}));
+app.use('/api/v1',guestReports);
 app.use(express.json({ limit: '1mb' }));
 
 // Authentication context extraction middleware

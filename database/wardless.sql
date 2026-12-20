@@ -7,6 +7,51 @@ CREATE TABLE pwm_wardless.history(report_id text NOT NULL, changed_at timestampt
 CREATE TABLE pwm_wardless.cycles(report_id text PRIMARY KEY, cycle int DEFAULT 0, rating int, notes text);
 CREATE TABLE pwm_wardless.ratings(report_id text,cycle int,rating int,notes text,PRIMARY KEY(report_id,cycle));
 CREATE TABLE pwm_wardless.receipts(subject text, request_key text, report_id text, request jsonb, PRIMARY KEY(subject, request_key));
+-- Guest submissions create no profile. Keep JPEG bytes out of public report rows.
+CREATE TABLE pwm_wardless.guest_photos (
+  request_id uuid PRIMARY KEY, report_id text NOT NULL UNIQUE, image bytea NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE FUNCTION public.pwm_guest_report_v1(payload jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  key_id uuid := (payload->>'idempotency_key')::uuid;
+  rid text := gen_random_uuid()::text;
+  number text;
+  jpeg bytea;
+BEGIN
+  IF key_id IS NULL OR NOT coalesce(length(payload->>'image') BETWEEN 4 AND 699052,false)
+    OR NOT coalesce(length(trim(payload->>'description')) BETWEEN 1 AND 2000,false)
+    OR NOT coalesce(length(trim(payload->>'address_description')) BETWEEN 1 AND 500,false)
+    OR NOT coalesce((payload->>'latitude')::numeric BETWEEN -90 AND 90,false)
+    OR NOT coalesce((payload->>'longitude')::numeric BETWEEN -180 AND 180,false)
+    OR NOT coalesce(payload->>'priority' IN ('low','medium','high','urgent'),false)
+  THEN RAISE invalid_parameter_value; END IF;
+  jpeg := decode(payload->>'image','base64');
+  IF octet_length(jpeg)>524288 OR substring(jpeg from 1 for 3)<>decode('ffd8ff','hex')
+    OR right(encode(substring(jpeg from octet_length(jpeg)-1),'hex'),4)<>'ffd9'
+  THEN RAISE invalid_parameter_value; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('pwm-guest-submit',0));
+  SELECT w.report_number INTO number FROM pwm_wardless.guest_photos p
+    JOIN waste_reports w ON w.id=p.report_id WHERE p.request_id=key_id;
+  IF FOUND THEN RETURN jsonb_build_object('report_number',number); END IF;
+  IF (SELECT count(*) FROM pwm_wardless.guest_photos WHERE created_at>now()-interval '1 minute')>=60
+  THEN RAISE SQLSTATE 'PT429' USING MESSAGE='Try again in a minute'; END IF;
+  number:='WR-'||rid;
+  INSERT INTO waste_reports(id,report_number,reporter_id,reporter_name,category_id,category_name,
+     latitude,longitude,address_description,description,priority,photo_url)
+    SELECT rid,number,NULL,'Guest',id,name,(payload->>'latitude')::numeric,(payload->>'longitude')::numeric,
+     trim(payload->>'address_description'),trim(payload->>'description'),payload->>'priority','guest/'||rid
+    FROM waste_categories WHERE id=payload->>'category_id' AND is_active;
+  IF NOT FOUND THEN RAISE invalid_parameter_value; END IF;
+  INSERT INTO pwm_wardless.guest_photos(request_id,report_id,image) VALUES(key_id,rid,jpeg);
+  INSERT INTO report_status_history(report_id,new_status,reason) VALUES(rid,'submitted','Guest report');
+  INSERT INTO notifications(recipient_id,recipient_role,report_id,title,message)
+    SELECT id,role,rid,number,'Guest report' FROM profiles WHERE is_active AND role='admin';
+  RETURN jsonb_build_object('report_number',number);
+END $$;
+REVOKE ALL ON FUNCTION public.pwm_guest_report_v1(jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.pwm_guest_report_v1(jsonb) TO anon;
 CREATE FUNCTION public.pwm_wardless_v1(action text, payload jsonb DEFAULT '{}') RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -51,7 +96,9 @@ BEGIN
   IF action='GET /reports/board' THEN
     SELECT coalesce(jsonb_agg((jsonb_build_object('id',w.id,'report_number',w.report_number,'reporter_id',w.reporter_id,'category_id',w.category_id,
         'category_name',w.category_name,'latitude',w.latitude,'longitude',w.longitude,'address_description',w.address_description,
-        'description',w.description,'photo_url',w.photo_url,'status',w.status,'priority',w.priority,'ui_state',w.ui_state,
+        'description',w.description,'photo_url',CASE WHEN is_admin AND w.photo_url='guest/'||w.id THEN
+          (SELECT 'data:image/jpeg;base64,'||replace(encode(g.image,'base64'),chr(10),'') FROM pwm_wardless.guest_photos g WHERE g.report_id=w.id)
+          ELSE w.photo_url END,'status',w.status,'priority',w.priority,'ui_state',w.ui_state,
         'proof_photo_url',w.proof_photo_url,'proof_submitted_at',w.proof_submitted_at,'verified_at',w.verified_at,
         'verification_notes',w.verification_notes,'resolved_at',w.resolved_at,'created_at',w.created_at,'updated_at',w.updated_at)) ||
       jsonb_build_object('assignment_id',x.id,'scheduled_date',x.scheduled_date,'assignment_status',x.status,

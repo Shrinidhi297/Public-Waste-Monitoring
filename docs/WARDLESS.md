@@ -17,3 +17,7 @@ The keys can invoke the installed function with a signed Clerk session. They can
 Use Node 24 with Chrome installed. Set DOTENV_CONFIG_PATH to NUL on Windows or /dev/null on Unix for isolated tests. Run npm run test:all and npm run test:workflow. Set PWM_BROWSER_TEST=true and run node --test backend/tests/wardless.test.js to include the wardless Chrome submission and admin list. The test uses transient PGlite with local schema fixtures, simulated JWT and Storage and no hosted database writes.
 
 The adapter covers the portal lifecycle, notification polling and report CSV export. The standalone analytics, fleet, route optimization and SLA worker APIs remain specific to the numbered PostgreSQL schema. The new mode does not use the legacy Edge Functions or webhooks.
+
+## Guest reporting
+
+The wardless /report page allows signed-out submissions. The guest endpoint accepts a photo, category, location and description and returns only the report number. It creates no profile and grants no history access. New installs require the guest function and private photo table in database/wardless.sql. Keep pwm_wardless outside exposed schemas. Guest photo bytes are stored there and returned to admins on the report board. Monitor board size and apply upstream request limits. Do not rerun the full installer on an existing installation.

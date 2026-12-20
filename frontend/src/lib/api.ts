@@ -124,13 +124,14 @@ function fault(message: string) {
 }
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const current = generation;
-  const jwt = await token();
-  if (!jwt && current === generation) window.dispatchEvent(new CustomEvent('portal-revoked'));
-  if (!jwt || current !== generation) throw new Error('Sign in again to continue.');
-  const publicLookup = method === 'GET' && (path === '/wards' || path === '/categories');
+  const publicLookup = (method === 'GET' && (path === '/wards' || path === '/categories')) ||
+    (wardless && method === 'POST' && path === '/guest/reports');
+  const jwt = publicLookup ? null : await token();
+  if (!publicLookup && !jwt && current === generation) window.dispatchEvent(new CustomEvent('portal-revoked'));
+  if ((!publicLookup && !jwt) || current !== generation) throw new Error('Sign in again to continue.');
   const res = await fetch(base + path, {
     method,
-    headers: publicLookup ? {} : { Authorization: 'Bearer ' + jwt, 'Content-Type': 'application/json' },
+    headers: publicLookup ? { 'Content-Type': 'application/json' } : { Authorization: 'Bearer ' + jwt, 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(25000),
   }).catch(() => {
@@ -235,6 +236,15 @@ export const api = {
   getWards: () => request<Ward[]>('/wards'),
   options: () => request<Options>('/assignments/options'),
   duplicate: (data: unknown) => request<{ is_duplicate: boolean }>('/reports/check-duplicate', 'POST', data),
+  async submitGuest(data: object, photo: File) {
+    const image = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Unable to read the photo. Please select it again.'));
+      reader.onload = () => resolve(String(reader.result).split(',')[1]);
+      reader.readAsDataURL(photo);
+    });
+    return request<{report_number:string}>('/guest/reports', 'POST', { ...data, image });
+  },
   createReport: (data: unknown) => mutate<WasteReport>('/reports', 'POST', data),
   scheduleCollection: (id: string, driver_id: string, vehicle_id: string, scheduled_date: string) =>
     mutate('/assignments', 'POST', {

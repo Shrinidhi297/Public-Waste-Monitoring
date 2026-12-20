@@ -1,3 +1,4 @@
+import { wardless } from './lib/api';
 import { useState, useEffect, Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -134,7 +135,7 @@ export function App() {
                           />
                           <Route
                             path="/report"
-                            element={<RouteGuard allowedRoles={['citizen']}><CitizenReport /></RouteGuard>}
+                            element={wardless ? <CitizenReport /> : <RouteGuard allowedRoles={['citizen']}><CitizenReport /></RouteGuard>}
                           />
                           <Route
                             path="/driver"
