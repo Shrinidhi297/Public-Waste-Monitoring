@@ -1,3 +1,4 @@
+import { usePublicReference, referenceRows } from '../services/supabaseReference.js';
 import { query } from '../config/database.js';
 
 /**
@@ -6,7 +7,9 @@ import { query } from '../config/database.js';
  */
 export async function getCategories(req, res, next) {
   try {
-    const result = await query(
+    const result = usePublicReference()
+      ? { rows: await referenceRows('waste_categories') }
+      : await query(
       `SELECT id, code, name, description, color_code, name_kn, name_hi, is_active, created_at
        FROM waste_categories
        WHERE is_active = TRUE

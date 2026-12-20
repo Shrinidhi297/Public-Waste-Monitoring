@@ -112,7 +112,7 @@ export async function closePool() {
  */
 function handleFallbackQuery(text, params = []) {
   if (process.env.NODE_ENV === 'production' || !process.env.NODE_TEST_CONTEXT) {
-    throw Object.assign(new Error('Database unavailable. Configure DATABASE_URL.'), {statusCode:503});
+    throw Object.assign(new Error('Database unavailable.'), {statusCode:503, code:'DATABASE_UNAVAILABLE'});
   }
   const normalized = text.trim();
 

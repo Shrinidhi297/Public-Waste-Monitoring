@@ -1,3 +1,4 @@
+import { usePublicReference, referenceRows } from '../services/supabaseReference.js';
 import { query } from '../config/database.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -8,7 +9,9 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  */
 export async function getWards(req, res, next) {
   try {
-    const result = await query(
+    const result = usePublicReference()
+      ? { rows: await referenceRows('wards') }
+      : await query(
       `SELECT id, ward_number, name, zone_name, description, boundary_geojson
        FROM wards
        ORDER BY ward_number ASC`
@@ -36,7 +39,9 @@ export async function getWardById(req, res, next) {
       return next(err);
     }
 
-    const result = await query(
+    const result = usePublicReference()
+      ? { rows: await referenceRows('wards', id) }
+      : await query(
       `SELECT id, ward_number, name, zone_name, description, boundary_geojson
        FROM wards
        WHERE id = $1`,

@@ -10,7 +10,7 @@ export function checkConfiguration(env = process.env) {
   ]) {
     if (!env[key]?.trim()) throw Error('Missing configuration ' + key);
   }
-  if (!env.CLERK_SECRET_KEY && !env.CLERK_JWT_KEY) throw Error('Missing Clerk verifier');
+  if (!env.CLERK_SECRET_KEY && !env.CLERK_JWT_KEY && !env.CLERK_PUBLISHABLE_KEY) throw Error('Missing Clerk verifier');
   const origins = env.FRONTEND_ORIGINS.split(',').map((x) => x.trim());
   const parties = env.CLERK_AUTHORIZED_PARTIES.split(',').map((x) => x.trim());
   for (const origin of [...origins, ...parties, env.CLERK_ISSUER, env.SUPABASE_URL]) {

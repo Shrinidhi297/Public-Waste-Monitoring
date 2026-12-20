@@ -256,6 +256,9 @@ export function errorHandler(err, req, res, next) {
     return next(err);
   }
 
+  if (err.code === 'DATABASE_UNAVAILABLE' || err.code === 'REFERENCE_UNAVAILABLE') {
+    return res.status(503).json({ status: 'error', message: 'The municipal data service is unavailable. Contact the project administrator.' });
+  }
   if (['ECONNREFUSED','ENOTFOUND','ETIMEDOUT','57P01','08006'].includes(err.code)) {
     return res.status(503).json({status:'error',message:'Database unavailable. Retry later.'});
   }

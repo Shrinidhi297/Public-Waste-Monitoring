@@ -1,3 +1,4 @@
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { verifyToken } from '@clerk/backend';
 import { query } from '../config/database.js';
 
@@ -57,6 +58,11 @@ export function getClerkVerifyOptions(env = process.env) {
 export async function verifyClerkToken(token, options = getClerkVerifyOptions()) {
   if (customTokenVerifier) {
     return customTokenVerifier(token, options);
+  }
+  if (!options.secretKey && !options.jwtKey) {
+    const payload = await verifyPublicSession(token, options);
+    validateSession(payload, options, true);
+    return payload;
   }
   const claims = await verifyToken(token, options);
   validateSession(claims, options);
@@ -222,4 +228,19 @@ export function requireRole(...allowedRoles) {
 
     next();
   };
+}
+
+// Resolve keys only from the configured Clerk issuer, never from a token header.
+let activeIssuer, signingKeys;
+async function verifyPublicSession(token, { issuer, audience, authorizedParties }) {
+  if (!issuer?.startsWith('https://') || new URL(issuer).origin !== issuer || !authorizedParties?.length)
+    throw new Error('Clerk issuer and authorized parties are required.');
+  if (activeIssuer !== issuer) {
+    signingKeys = createRemoteJWKSet(new URL('/.well-known/jwks.json', issuer));
+    activeIssuer = issuer;
+  }
+  const { payload } = await jwtVerify(token, signingKeys, {
+    algorithms: ['RS256'], issuer, audience, requiredClaims: ['sub', 'sid', 'exp', 'azp'],
+  });
+  return payload;
 }

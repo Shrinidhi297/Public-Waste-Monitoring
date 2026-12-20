@@ -12,7 +12,7 @@ function check(name, ok) {
 const frontend = existsSync('frontend/.env') ? parse(readFileSync('frontend/.env')) : {};
 const key = process.env.VITE_CLERK_PUBLISHABLE_KEY || frontend.VITE_CLERK_PUBLISHABLE_KEY || '';
 check('Clerk publishable key', /^pk_(test|live)_/.test(key));
-check('Clerk verification key', Boolean(process.env.CLERK_SECRET_KEY || process.env.CLERK_JWT_KEY));
+check('Clerk verification key', Boolean(process.env.CLERK_SECRET_KEY || process.env.CLERK_JWT_KEY || (process.env.CLERK_PUBLISHABLE_KEY && process.env.CLERK_ISSUER && process.env.CLERK_AUTHORIZED_PARTIES)));
 check('Built frontend', existsSync('frontend/dist/index.html'));
 const base = process.env.VITE_API_BASE_URL || frontend.VITE_API_BASE_URL || '/api/v1';
 check('API base', base === '/api/v1' || /^https?:\/\/[^/]+\/api\/v1\/?$/.test(base));
