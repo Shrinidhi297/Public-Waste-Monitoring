@@ -92,7 +92,7 @@ export async function limitOperations(req, res, next) {
   const match = rules.find(
     (r) => r.pattern.test(req.path) && (r.keyPrefix === 'export' || !['GET', 'HEAD'].includes(req.method)),
   );
-  if (match && (process.env.NODE_ENV === 'production' || process.env.RATE_LIMIT_STORE === 'postgres')) {
+  if (match && process.env.WARDLESS !== 'true' && (process.env.NODE_ENV === 'production' || process.env.RATE_LIMIT_STORE === 'postgres')) {
     const key = match.keyPrefix + ':' + (req.user?.id || req.clerkClaims?.sub || req.ip);
     const {
       rows: [row],

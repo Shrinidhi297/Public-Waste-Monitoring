@@ -4,9 +4,8 @@ export function checkConfiguration(env = process.env) {
     'CLERK_ISSUER',
     'CLERK_AUTHORIZED_PARTIES',
     'FRONTEND_ORIGINS',
-    'DATABASE_URL',
     'SUPABASE_URL',
-    'SUPABASE_SERVICE_ROLE_KEY',
+    ...(env.WARDLESS === 'true' ? ['SUPABASE_ANON_KEY'] : ['DATABASE_URL','SUPABASE_SERVICE_ROLE_KEY']),
   ]) {
     if (!env[key]?.trim()) throw Error('Missing configuration ' + key);
   }
@@ -22,7 +21,7 @@ export function checkConfiguration(env = process.env) {
     env.DATABASE_SSL === 'false' ||
     env.PGSSLMODE === 'disable' ||
     env.NODE_TLS_REJECT_UNAUTHORIZED === '0' ||
-    [...new URL(env.DATABASE_URL).searchParams.keys()].some((k) => /^ssl/i.test(k)) ||
+    (env.WARDLESS !== 'true' && [...new URL(env.DATABASE_URL).searchParams.keys()].some((k) => /^ssl/i.test(k))) ||
     env.RATE_LIMIT_DISABLED === 'true'
   )
     throw Error('Unsafe production configuration');

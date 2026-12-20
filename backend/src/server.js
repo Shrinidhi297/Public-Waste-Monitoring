@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import {wardless,wardlessReady} from './services/wardless.js';
 import app, { mountReadiness } from './app.js';
 import { query, closePool, checkConnection } from './config/database.js';
 import { createShutdownHandler } from './shutdown.js';
@@ -6,8 +7,8 @@ import { createShutdownHandler } from './shutdown.js';
 import {checkConfiguration,checkRuntime} from './security/readiness.js';
 import {persistEvent} from './security/policy.js';
 checkConfiguration();
-if(process.env.NODE_ENV==='production')await checkRuntime(query);
-app.locals.securityEvents=persistEvent;
+if(!wardless() && process.env.NODE_ENV==='production')await checkRuntime(query);
+if(!wardless()) app.locals.securityEvents=persistEvent;
 
 const PORT = Number(process.env.PORT) || 5000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -19,7 +20,7 @@ mountReadiness(checkConnection);
 
 // Verify database connectivity at startup
 try {
-  const dbReady = await checkConnection();
+  const dbReady = wardless() ? await wardlessReady() : await checkConnection();
   if (dbReady) {
     if (process.env.DATABASE_URL) {
       console.log('Database connection verified (PostgreSQL).');
@@ -29,7 +30,7 @@ try {
       console.log('Database connection verified.');
     }
   } else {
-    console.warn('Warning: Database is not reachable. The server will start, but /ready will report unavailable.');
+    console.warn(wardless() ? 'Wardless service is unavailable. Check /ready.' : process.env.DATABASE_URL ? 'PostgreSQL is unreachable.' : 'PostgreSQL connection not configured. See /ready for reference data availability.');
   }
 } catch (err) {
   console.warn('Warning: Database connectivity check failed:', err.message);

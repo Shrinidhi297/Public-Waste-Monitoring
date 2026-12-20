@@ -264,7 +264,7 @@ export function AnchoredCard() {
             <div className="p-3 rounded-xl bg-glass border border-line text-xs space-y-1.5 text-muted">
               <div className="flex items-center justify-between">
                 <span>District Sector</span>
-                <span className="font-mono font-semibold text-ink">Ward 1 • Block #{selectedTarget.id}</span>
+                <span className="font-mono font-semibold text-ink">Block #{selectedTarget.id}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span>Collection Schedule</span>

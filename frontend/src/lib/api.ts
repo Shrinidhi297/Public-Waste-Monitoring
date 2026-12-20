@@ -107,6 +107,7 @@ type Options = {
   vehicles: { id: string; vehicle_number: string; assigned_driver_id?: string }[];
 };
 type Inbox = { notifications: AppNotification[]; unread_count: number };
+export const wardless = import.meta.env?.VITE_WARDLESS === 'true';
 const base = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '');
 let token: () => Promise<string | null> = async () => null;
 let account = '',
@@ -126,9 +127,10 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
   const jwt = await token();
   if (!jwt && current === generation) window.dispatchEvent(new CustomEvent('portal-revoked'));
   if (!jwt || current !== generation) throw new Error('Sign in again to continue.');
+  const publicLookup = method === 'GET' && (path === '/wards' || path === '/categories');
   const res = await fetch(base + path, {
     method,
-    headers: { Authorization: 'Bearer ' + jwt, 'Content-Type': 'application/json' },
+    headers: publicLookup ? {} : { Authorization: 'Bearer ' + jwt, 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(25000),
   }).catch(() => {
@@ -368,7 +370,7 @@ export const api = {
     };
     let retry = 0;
     void sync();
-    void stream();
+    if (!wardless) void stream();
     const timer = window.setInterval(sync, 30000);
     window.addEventListener('focus', sync);
     window.addEventListener('online', sync);

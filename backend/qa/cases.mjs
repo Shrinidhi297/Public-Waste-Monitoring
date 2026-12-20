@@ -50,34 +50,7 @@ export async function cases(t, pool, browser, origin) {
       })),
     );
   });
-  const { build } = createRequire(import.meta.url)(resolve('frontend/node_modules/esbuild'));
-  const { outputFiles } = await build({
-    entryPoints: ['backend/qa/portal.jsx'],
-    bundle: true,
-    write: false,
-    format: 'iife',
-    outfile: 'portal.js',
-    nodePaths: [resolve('frontend/node_modules')],
-    alias: { '@': resolve('frontend/src') },
-    loader: { '.png': 'dataurl', '.svg': 'dataurl' },
-    define: {
-      'import.meta.env.VITE_API_BASE_URL': JSON.stringify(origin + '/api/v1'),
-      'import.meta.env.DEV': 'false',
-    },
-    plugins: [
-      {
-        name: 'local-identity',
-        setup(b) {
-          b.onResolve({ filter: /useAuthRole$/ }, () => ({ path: 'identity', namespace: 'local' }));
-          b.onLoad({ filter: /.*/, namespace: 'local' }, () => ({
-            contents:
-              "export const useAuthRole=()=>({userId:window.profile.id,userName:window.profile.full_name,role:window.profile.role,isAdmin:window.profile.role==='admin'})",
-          }));
-        },
-      },
-    ],
-  });
-  const js = outputFiles.find((f) => f.path.endsWith('.js')).text;
+  const js = await portalBundle(origin);
   let interrupt = true;
   const errors = [];
   async function open(user, width) {
@@ -303,4 +276,37 @@ export async function cases(t, pool, browser, origin) {
   );
   assert.deepEqual(errors, []);
   console.log('Concurrent idempotent submission and SLA worker claims passed');
+}
+
+export async function portalBundle(origin, wardless = false) {
+  const { build } = createRequire(import.meta.url)(resolve('frontend/node_modules/esbuild'));
+  const { outputFiles } = await build({
+    entryPoints: ['backend/qa/portal.jsx'],
+    bundle: true,
+    write: false,
+    format: 'iife',
+    outfile: 'portal.js',
+    nodePaths: [resolve('frontend/node_modules')],
+    alias: { '@': resolve('frontend/src') },
+    loader: { '.png': 'dataurl', '.svg': 'dataurl' },
+    define: {
+      'import.meta.env.VITE_WARDLESS': JSON.stringify(String(wardless)),
+      'import.meta.env.VITE_API_BASE_URL': JSON.stringify(origin + '/api/v1'),
+      'import.meta.env.DEV': 'false',
+    },
+    plugins: [
+      {
+        name: 'local-identity',
+        setup(b) {
+          b.onResolve({ filter: /useAuthRole$/ }, () => ({ path: 'identity', namespace: 'local' }));
+          b.onLoad({ filter: /.*/, namespace: 'local' }, () => ({
+            contents:
+              "export const useAuthRole=()=>({userId:window.profile.id,userName:window.profile.full_name,role:window.profile.role,isAdmin:window.profile.role==='admin'})",
+          }));
+        },
+      },
+    ],
+  });
+  const js = outputFiles.find((f) => f.path.endsWith('.js')).text;
+  return js;
 }

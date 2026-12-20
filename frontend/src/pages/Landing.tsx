@@ -48,14 +48,14 @@ export function Landing({ onStageChange }: LandingProps) {
       state: 'Reported',
       title: 'Resident reports',
       description: 'Flags an unserviced bin with its location.',
-      ruleDetail: 'Initiates immutable audit record with timestamp and ward assignment.',
+      ruleDetail: 'Initiates immutable audit record with timestamp and location.',
       icon: MapPin,
     },
     {
       state: 'Assigned',
       title: 'Dispatched for collection',
-      description: 'Collection stop scheduled in the ward.',
-      ruleDetail: 'Ward allocation schedules collection vehicles to service reported dustbins.',
+      description: 'Collection stop scheduled at the reported location.',
+      ruleDetail: 'Dispatchers assign a vehicle and operator to each collection.',
       icon: Truck,
     },
     {
@@ -83,7 +83,7 @@ export function Landing({ onStageChange }: LandingProps) {
           {/* Eyebrow badge */}
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.1] text-[10px] uppercase tracking-eyebrow font-semibold text-accent pointer-events-auto shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)]">
             <span className="w-1.5 h-1.5 rounded-full bg-accent motion-safe:animate-pulse" aria-hidden="true" />
-            <span>Civic Audit Infrastructure • Ward 1</span>
+            <span>Civic Audit Infrastructure</span>
           </div>
 
           {/* Interactive Hint Pill with Pulsing Dot */}
@@ -141,7 +141,7 @@ export function Landing({ onStageChange }: LandingProps) {
               }}
               className="group flex items-center gap-3 py-2 pl-5 pr-2.5 rounded-full glass-panel hover:border-accent text-ink font-semibold text-xs transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-[0.98] shadow-md border border-white/[0.08] cursor-pointer"
             >
-              <span>Roles and wards</span>
+              <span>Roles and access</span>
               <div className="w-7 h-7 rounded-full bg-white/[0.08] flex items-center justify-center text-ink transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:bg-accent group-hover:text-[#06140f]">
                 <ArrowRight className="w-3.5 h-3.5" />
               </div>
@@ -227,10 +227,10 @@ export function Landing({ onStageChange }: LandingProps) {
               Spatial Boundaries
             </span>
             <h2 className="font-headline font-bold text-xl sm:text-2xl text-ink tracking-headline">
-              Each person sees their own ward
+              Track your reports
             </h2>
             <p className="text-xs text-muted leading-relaxed">
-              Spatial isolation prevents cross-ward leakage, dispatches remain accountable to the assigned municipal sector.
+              Residents track their own reports. Municipal staff coordinate collection and review cleanup photos.
             </p>
           </div>
 

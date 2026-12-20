@@ -40,6 +40,7 @@ test('Supabase public lookup only reads reference tables, respects denied access
       assert.equal(url.searchParams.get('id'), 'eq.123');
       return Response.json([{ id: '123' }]);
     }
+    assert.equal(url.searchParams.get('select'), 'id,code,name,description,color_code');
     assert.equal(url.searchParams.get('is_active'), 'eq.true');
     return new Response(null, { status: 403 });
   });

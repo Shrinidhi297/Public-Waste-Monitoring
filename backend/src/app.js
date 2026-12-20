@@ -1,3 +1,5 @@
+import {wardless,wardlessRoutes,wardlessReady} from './services/wardless.js';
+import { referenceHealth, usePublicReference } from './services/supabaseReference.js';
 import {access,requestContext,limitOperations,validateInput} from './security/policy.js';
 import {invalidateBoards} from './services/notifications.js';
 import express from 'express';
@@ -144,7 +146,7 @@ export function mountReadiness(checkConnectionFn) {
 // Database readiness endpoint
 app.get('/ready', async (req, res, next) => {
   try {
-    const dbReady = readinessCheck ? await readinessCheck() : false;
+    const dbReady = wardless() ? await wardlessReady() : readinessCheck ? await readinessCheck() : false;
     const status = dbReady ? 'ready' : 'unavailable';
     const httpStatus = dbReady ? 200 : 503;
 
@@ -152,7 +154,8 @@ app.get('/ready', async (req, res, next) => {
       status,
       timestamp: new Date().toISOString(),
       checks: {
-        database: dbReady ? 'connected' : 'disconnected',
+        database: dbReady ? 'connected' : wardless() ? 'wardless_rpc_unavailable' : usePublicReference() ? 'not_configured' : 'disconnected',
+        ...(!dbReady && usePublicReference() ? { supabase: await referenceHealth() } : {}),
       },
     });
   } catch (err) {
@@ -189,6 +192,7 @@ app.use('/api/v1',(req,res,next)=>{
   }
   next();
 });
+app.use('/api/v1',wardlessRoutes);
 app.get('/api/v1/session',(req,res)=>res.json({data:{id:req.user.id,role:req.user.role}}));
 app.use('/api/v1', portal);
 app.use('/api/v1/wards', wardsRouter);
@@ -256,6 +260,10 @@ export function errorHandler(err, req, res, next) {
     return next(err);
   }
 
+  if (err.code === 'WARDLESS_UNAVAILABLE') return res.status(503).json({ status:'error', message:'The municipal service is not configured for this project.' });
+  if (err.code === 'REFERENCE_MISSING') {
+    return res.status(503).json({ status: 'error', message: 'The requested reference table is unavailable in Supabase.' });
+  }
   if (err.code === 'DATABASE_UNAVAILABLE' || err.code === 'REFERENCE_UNAVAILABLE') {
     return res.status(503).json({ status: 'error', message: 'The municipal data service is unavailable. Contact the project administrator.' });
   }

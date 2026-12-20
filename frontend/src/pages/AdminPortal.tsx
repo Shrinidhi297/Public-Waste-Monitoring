@@ -1,3 +1,4 @@
+import { wardless } from '../lib/api';
 import { useSearchParams } from 'react-router-dom';
 import { queue, defaults, summarize, progress } from '../lib/workflow';
 import React, { useState } from 'react';
@@ -326,7 +327,7 @@ export function AdminPortal() {
               <span>{stats.satisfaction} / 5 satisfaction</span>
             </div>
             <div className="flex flex-wrap gap-2 items-center">
-              {(['ward_name', 'category_name', 'priority', 'sort'] as const).map((key, i) => (
+              {(['ward_name', 'category_name', 'priority', 'sort'] as const).map((key, i) => wardless && key === 'ward_name' ? null : (
                 <select
                   key={key}
                   className="p-2 bg-panel rounded-xl border border-line"

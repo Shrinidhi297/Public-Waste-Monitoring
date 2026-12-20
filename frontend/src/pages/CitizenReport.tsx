@@ -1,3 +1,4 @@
+import { wardless } from '../lib/api';
 import { readDraft, storeDraft, discardDraft } from '../lib/drafts';
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -72,12 +73,14 @@ export function CitizenReport() {
   const [requestKey, setRequestKey] = useState<string>(draft.key || crypto.randomUUID());
   const [saved, setSaved] = useState(!!draft.key);
   useEffect(() => {
-    Promise.all([api.getWards(), api.getCategories()])
-      .then(([w, c]) => {
-        setWards(w);
-        setCategories(c);
-      })
-      .catch(() => setNotice('Ward and category lists unavailable. Reload to retry.'));
+    Promise.allSettled([wardless ? Promise.resolve([]) : api.getWards(), api.getCategories()]).then(([w, c]) => {
+      if (w.status === 'fulfilled') setWards(w.value);
+      if (c.status === 'fulfilled') setCategories(c.value);
+      if (w.status === 'rejected' || c.status === 'rejected') {
+        const missing = w.status === 'fulfilled' ? 'Categories' : c.status === 'fulfilled' ? 'Wards' : 'Wards and categories';
+        setNotice(missing + ' unavailable. Reload to retry.');
+      }
+    });
   }, []);
   // Simple Form State
   const [selectedIssue, setSelectedIssue] = useState<IssueType>(draft.issue || 'overflowing');
@@ -206,8 +209,8 @@ export function CitizenReport() {
       setNotice('Choose a JPEG, PNG or WebP photo up to 5 MB.');
       return;
     }
-    if (!photo || !ward || !category || !address.trim()) {
-      setNotice('Choose a ward, category, address and photo.');
+    if (!photo || (!wardless && !ward) || !category || !address.trim()) {
+      setNotice(wardless ? 'Choose a category, address and photo.' : 'Choose a ward, category, address and photo.');
       return;
     }
     saveDraft();
@@ -234,7 +237,7 @@ export function CitizenReport() {
       setUploadingPhoto(false);
       const receipt = await createReport({
         idempotency_key: requestKey,
-        ward_id: ward,
+        ...(wardless ? {} : { ward_id: ward }),
         category_id: category,
         latitude,
         longitude,
@@ -384,8 +387,8 @@ export function CitizenReport() {
                 </button>
               </p>
             )}
-            <div className="grid grid-cols-2 gap-3">
-              <label>
+            <div className={wardless ? "grid gap-3" : "grid grid-cols-2 gap-3"}>
+              {!wardless && <label>
                 Ward
                 <select
                   required
@@ -400,7 +403,7 @@ export function CitizenReport() {
                     </option>
                   ))}
                 </select>
-              </label>
+              </label>}
               <label>
                 Category
                 <select

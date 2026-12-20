@@ -1,3 +1,4 @@
+import {wardless,rpc} from '../services/wardless.js';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { verifyToken } from '@clerk/backend';
 import { query } from '../config/database.js';
@@ -152,7 +153,10 @@ export async function extractAuth(req, res, next) {
     const clerkUserId = verifiedPayload.sub.trim();
 
     // Authoritative profile mapping from database
-    const profileResult = await query(
+    if (wardless()) req.sessionToken = token;
+    const profileResult = wardless()
+      ? { rows: [await rpc(token, 'profile')].filter(Boolean) }
+      : await query(
       'SELECT id, clerk_user_id, email, full_name, role, ward_id, is_active FROM profiles WHERE clerk_user_id = $1',
       [clerkUserId],
     );
