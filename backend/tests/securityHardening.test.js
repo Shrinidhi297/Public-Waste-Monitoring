@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import app, { sanitizeLogMessage } from '../src/app.js';
 import { createRateLimiter, resetRateLimits } from '../src/middlewares/rateLimiter.js';
 import { getAdminEmails as getReportsAdminEmails } from '../src/controllers/reports.js';
-import { getAdminEmails as getWebhooksAdminEmails } from '../src/controllers/webhooks.js';
 
 let server;
 let baseUrl;
@@ -48,10 +47,8 @@ describe('Security Hardening & Rate Limiting', () => {
     try {
       process.env.ADMIN_EMAILS = 'custom_admin@example.com, another_admin@example.com';
       const reportAdmins = getReportsAdminEmails();
-      const webhookAdmins = getWebhooksAdminEmails();
 
       assert.deepEqual(reportAdmins, ['custom_admin@example.com', 'another_admin@example.com']);
-      assert.deepEqual(webhookAdmins, ['custom_admin@example.com', 'another_admin@example.com']);
     } finally {
       if (original !== undefined) {
         process.env.ADMIN_EMAILS = original;

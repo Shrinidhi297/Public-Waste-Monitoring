@@ -692,82 +692,35 @@ export async function getCurrentProfile(req, res, next) {
  */
 export async function syncProfile(req, res, next) {
   try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader) {
-      const err = new Error('Authentication required.');
-      err.statusCode = 401;
-      return next(err);
-    }
+    const claims = req.clerkClaims || req.user?.tokenClaims;
+    const subject = claims?.sub?.trim();
+    if (!subject) return res.status(401).json({ status: 'error', message: 'Authentication required.' });
 
-    let clerkUserId = null;
-    let verifiedEmail = null;
-    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-    {
-      const { verifyClerkToken } = await import('../middlewares/auth.js');
-      const verified = req.clerkClaims || req.user?.tokenClaims || await verifyClerkToken(token);
-      clerkUserId = verified?.sub || null;
-      if (typeof verified?.email === 'string') {
-        verifiedEmail = verified.email.toLowerCase().trim();
-      } else if (typeof verified?.primary_email_address === 'string') {
-        verifiedEmail = verified.primary_email_address.toLowerCase().trim();
-      }
-    }
+    // Only signed session claims may supply an email. Display names are cosmetic.
+    const text = (value) => typeof value === 'string' ? value.trim() : '';
+    const email = claims.email_verified === false ? '' :
+      (text(claims.email) || text(claims.primary_email_address)).toLowerCase();
+    const name = (text(claims.name) || text(claims.full_name) ||
+      [text(claims.first_name), text(claims.last_name)].filter(Boolean).join(' ') ||
+      text(req.body?.fullName) || text(req.body?.full_name)).slice(0, 100);
 
-    if (!clerkUserId) {
-      const err = new Error('Invalid token: missing subject claim.');
-      err.statusCode = 401;
-      return next(err);
-    }
-
-
-    const fullName = String(req.body?.fullName || req.body?.full_name || 'Civic User').trim().slice(0,100);
-    const phoneNumber = null;
-
-    const existing = await query(
-      'SELECT id, clerk_user_id, email, full_name, role, ward_id, is_active, created_at, updated_at FROM profiles WHERE clerk_user_id = $1',
-      [clerkUserId]
+    // A concurrent suspension must never be undone by a returning session.
+    const { rows } = await query(
+      `INSERT INTO profiles (clerk_user_id, email, full_name, role, is_active)
+       VALUES ($1, COALESCE($2, $4), COALESCE($3, 'Citizen'), 'citizen', TRUE)
+       ON CONFLICT (clerk_user_id) DO UPDATE SET
+         email = COALESCE($2, profiles.email),
+         full_name = COALESCE($3, profiles.full_name),
+         updated_at = NOW()
+       WHERE profiles.is_active
+       RETURNING id, clerk_user_id, email, full_name, role, ward_id, is_active, created_at, updated_at`,
+      [subject, email || null, name || null, 'user_' + subject + '@publicwaste.local'],
     );
-
-    if (existing.rows.length > 0) {
-      return res.status(200).json({
-        status: 'success',
-        data: existing.rows[0],
-      });
-    }
-
-    const assignedRole = 'citizen';
-
-    const insertSql = `
-      INSERT INTO profiles (
-        clerk_user_id,
-        email,
-        full_name,
-        phone_number,
-        role,
-        is_active
-      )
-      VALUES ($1, $2, $3, $4, $5, TRUE)
-      ON CONFLICT (clerk_user_id) DO UPDATE
-      SET
-        email = EXCLUDED.email,
-        full_name = EXCLUDED.full_name,
-        updated_at = NOW()
-      RETURNING id, clerk_user_id, email, full_name, role, ward_id, is_active, created_at, updated_at
-    `;
-
-    const inserted = await query(insertSql, [
-      clerkUserId,
-      verifiedEmail || ('user_' + clerkUserId + '@publicwaste.local'),
-      fullName,
-      phoneNumber,
-      assignedRole,
-    ]);
-
-    res.status(200).json({
-      status: 'success',
-      data: inserted.rows[0],
-    });
+    if (!rows.length) return res.status(403).json({ status: 'error', message: 'User profile is inactive.' });
+    res.status(200).json({ status: 'success', data: rows[0] });
   } catch (err) {
+    if (err.code === '23505')
+      return res.status(409).json({ status: 'error', message: 'Profile conflict. Contact an administrator.' });
     next(err);
   }
 }

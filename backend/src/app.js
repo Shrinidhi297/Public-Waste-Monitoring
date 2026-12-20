@@ -14,7 +14,6 @@ import categoriesRouter from './routes/categories.js';
 import reportsRouter from './routes/reports.js';
 import assignmentsRouter from './routes/assignments.js';
 import verificationRouter from './routes/verification.js';
-import webhooksRouter from './routes/webhooks.js';
 import adminRouter from './routes/admin.js';
 import driverRouter from './routes/driver.js';
 import notificationsRouter from './routes/notifications.js';
@@ -105,9 +104,6 @@ app.use(
       'Content-Type',
       'Authorization',
 
-      'svix-id',
-      'svix-timestamp',
-      'svix-signature',
     ],
     exposedHeaders: ['Content-Range', 'X-Total-Count'],
     maxAge: 86400,
@@ -115,15 +111,7 @@ app.use(
 );
 
 app.use('/api/v1',createRateLimiter({windowMs:60000,max:300,keyPrefix:'api'}));
-// JSON body parser with reasonable size limit, preserving raw body for webhook verification
-app.use(
-  express.json({
-    limit: '1mb',
-    verify: (req, res, buf) => {
-      if(req.path==='/api/v1/webhooks/clerk')req.rawBody = buf.toString('utf8');
-    },
-  })
-);
+app.use(express.json({ limit: '1mb' }));
 
 // Authentication context extraction middleware
 app.use(extractAuth);
@@ -180,14 +168,6 @@ const reportMutationLimiter = createRateLimiter({
   message: 'Too many reports submitted. Please wait before submitting more.',
 });
 
-// Stricter rate limiter for webhooks (120 req/min)
-const webhookLimiter = createRateLimiter({
-  windowMs: 60000,
-  max: 120,
-  keyPrefix: 'webhook',
-  message: 'Too many webhook requests.',
-});
-
 // Enforce Cache-Control: no-store on sensitive authenticated API routes
 app.use('/api/v1', (req, res, next) => {
   // Allow caching only on GET for public reference data
@@ -216,7 +196,6 @@ app.use('/api/v1/categories', categoriesRouter);
 app.use('/api/v1/reports', reportsRouter);
 app.use('/api/v1/assignments', requireRole('admin'), assignmentsRouter);
 app.use('/api/v1/verification', verificationRouter);
-app.use('/api/v1/webhooks', webhookLimiter, webhooksRouter);
 app.use('/api/v1/admin', adminRouter);
 app.use('/api/v1/driver', driverRouter);
 app.use('/api/v1/notifications', notificationsRouter);

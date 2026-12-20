@@ -56,11 +56,7 @@ export function requestContext(req, res, next) {
     const status = res.statusCode;
     const action =
       { 401: 'authentication_failed', 403: 'access_denied', 429: 'rate_limited' }[status] ||
-      (path.startsWith('/api/v1/webhooks/') && status >= 400
-        ? 'webhook_rejected'
-        : path === '/api/v1/reports/export/csv' && status === 200
-          ? 'report_export'
-          : null);
+      (path === '/api/v1/reports/export/csv' && status === 200 ? 'report_export' : null);
     if (!action) return;
     const event = { requestId, action, status, actor: req.user?.id || null };
     if (req.app.locals.securityEvents)
@@ -149,7 +145,6 @@ const protectedKeys = [
 ];
 export function validateInput(req, res, next) {
   const fail = (message) => res.status(400).json({ status: 'error', message });
-  if (req.path.startsWith('/webhooks/')) return next();
   for (const [name, value] of Object.entries(req.query)) {
     if (typeof value !== 'string' || value.length > 512) return fail('Invalid query parameter.');
     if (

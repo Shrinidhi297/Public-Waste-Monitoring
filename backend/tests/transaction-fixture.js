@@ -6,9 +6,8 @@ export function setPool(pool) {
     connect: async () => ({
       release() {},
       query(sql, params) {
-        if (/^(BEGIN|COMMIT|ROLLBACK)|pg_advisory_xact_lock|set_config|FROM webhook_events/.test(sql))
+        if (/^(BEGIN|COMMIT|ROLLBACK)|pg_advisory_xact_lock|set_config/.test(sql))
           return { rows: [] };
-        if (/INSERT INTO webhook_events/.test(sql)) return { rows: [{ event_id: params[0] }] };
         return pool.query(sql, params);
       },
     }),

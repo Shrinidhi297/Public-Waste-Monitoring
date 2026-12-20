@@ -1,6 +1,5 @@
 import { runSlaEscalationJob } from '../bin/sla-escalation-job.js';
 import { checkRuntime } from '../src/security/readiness.js';
-import { setWebhookVerifier, resetWebhookVerifier } from '../src/controllers/webhooks.js';
 import sharp from 'sharp';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -269,39 +268,24 @@ test('phase 1: integrated PostgreSQL lifecycle', async (t) => {
       .actor_id,
     admin.id,
   );
-  setWebhookVerifier((raw) => JSON.parse(raw));
-  t.after(() => resetWebhookVerifier());
-  async function deliver(eventId, type, time, name) {
-    const response = await request('http://127.0.0.1:' + server.address().port + '/api/v1/webhooks/clerk', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'svix-id': eventId, 'svix-timestamp': String(time) },
-      body: JSON.stringify({
-        type,
-        timestamp: time,
-        data: {
-          id: 'user_delivery',
-          first_name: name,
-          email_addresses: [{ id: 'mail', email_address: 'delivery@example.test' }],
-        },
-      }),
-    });
-    assert.equal(response.status, 200, await response.text());
-  }
-  await deliver('one', 'user.created', 100, 'One');
-  await deliver('two', 'user.updated', 200, 'Two');
-  await deliver('two', 'user.updated', 200, 'Duplicate');
-  await deliver('late', 'user.updated', 150, 'Stale');
-  const state = async () =>
-    (await db.query("SELECT full_name,is_active FROM profiles WHERE clerk_user_id='user_delivery'")).rows[0];
-  assert.equal((await state()).full_name, 'Two');
-  await deliver('end', 'user.deleted', 300, 'Two');
-  await deliver('revive', 'user.updated', 400, 'Three');
-  assert.equal((await state()).is_active, false);
-  assert.equal((await db.query('SELECT * FROM webhook_events')).rows.length, 3);
-  await assert.rejects(
-    db.query("UPDATE profiles SET is_active=true WHERE clerk_user_id='user_delivery'"),
-    /Deleted identity/,
-  );
+  const sync = (user, body = {}, expected = 200) => api(user, 'reports/sync-profile', 'POST', body, expected);
+  await sync(null, {}, 401);
+  await sync('fresh', { role: 'admin' }, 400);
+  const repeated = await sync('fresh', { fullName: 'Updated', email: 'ignored@test.invalid' });
+  assert.equal(repeated.id, fresh.id);
+  assert.equal(repeated.full_name, 'Updated');
+  assert.equal(repeated.email, fresh.email);
+  assert.equal(repeated.role, 'citizen');
+  assert.equal((await sync('admin')).role, 'admin');
+  setTokenVerifier(async () => ({ sub: 'fresh', email: 'Signed@Example.test', name: 'Signed Name' }));
+  const updated = await sync('fresh', { fullName: 'Ignored' });
+  assert.equal(updated.email, 'signed@example.test');
+  assert.equal(updated.full_name, 'Signed Name');
+  setTokenVerifier(async token => ({ sub: token }));
+  assert.equal((await sync('fresh')).email, updated.email);
+  await db.query("UPDATE profiles SET is_active=false WHERE clerk_user_id='fresh'");
+  await sync('fresh', { is_active: true }, 403);
+  await api(null, 'webhooks/clerk', 'POST', {}, 404);
   await db.exec('RESET ROLE');
   await assert.rejects(db.query('DELETE FROM security_audit_events'), /Immutable/);
   await db.exec(seed);

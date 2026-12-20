@@ -34,7 +34,7 @@ Pass `VITE_CLERK_PUBLISHABLE_KEY` and `VITE_API_BASE_URL` at frontend build time
 
 At startup with `NODE_ENV=production`, `backend/src/security/readiness.js` fails fast if any of these are missing or unsafe:
 
-- Required: `CLERK_ISSUER`, `CLERK_AUTHORIZED_PARTIES`, `CLERK_WEBHOOK_SECRET`, `FRONTEND_ORIGINS`, `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
+- Required: `CLERK_ISSUER`, `CLERK_AUTHORIZED_PARTIES`, `FRONTEND_ORIGINS`, `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
 - Verifier: at least one of `CLERK_SECRET_KEY` or `CLERK_JWT_KEY`.
 - All origins/URLs (`FRONTEND_ORIGINS`, `CLERK_AUTHORIZED_PARTIES`, `CLERK_ISSUER`, `SUPABASE_URL`) must use `https://`, contain no wildcards, and contain no paths/trailing slashes.
 - Every `FRONTEND_ORIGINS` entry must appear in `CLERK_AUTHORIZED_PARTIES`.
@@ -75,7 +75,7 @@ At startup with `NODE_ENV=production`, `backend/src/security/readiness.js` fails
 
 - `backend/src/shutdown.js` traps `SIGTERM` and `SIGINT`, drains inflight HTTP requests, closes the PostgreSQL pool, and enforces a bounded timeout (`SHUTDOWN_TIMEOUT_MS`, default `10000` ms).
 - Behind a reverse proxy/load balancer:
-  - Terminate TLS at the edge and forward `Authorization`, `X-Request-Id`, and `svix-*` headers.
+  - Terminate TLS at the edge and forward `Authorization`, `X-Request-Id`.
   - Disable response buffering for `GET /api/v1/notifications/stream` (SSE).
   - Verify CSP in report-only mode first (`CSP_ENFORCE` unset) before enabling `CSP_ENFORCE=true`.
 
@@ -91,7 +91,7 @@ At startup with `NODE_ENV=production`, `backend/src/security/readiness.js` fails
 
 ## 8. Administrator Actions Still Required Outside This Repository
 
-- Provision real production Clerk application, MFA policy (10-minute recent factor requirement for admin role/status changes and CSV exports), issuer, authorized parties, and Svix webhook endpoint pointing to `/api/v1/webhooks/clerk`.
+- Provision real production Clerk application, MFA policy (10-minute recent factor requirement for admin role/status changes and CSV exports), issuer and authorized parties.
 - Provision real Supabase PostgreSQL database, dedicated `pwm_runtime`/`pwm_worker` login credentials, TLS CA certificate (`DATABASE_CA_PATH` if required), and private `waste-photos` bucket policies.
 - Store all secrets in the hosting platform's secret manager (never in Git or Vite env vars).
 - Run `npm run check:phase1` against the real staging environment and verify two-citizen isolation + admin MFA flows before cutover.

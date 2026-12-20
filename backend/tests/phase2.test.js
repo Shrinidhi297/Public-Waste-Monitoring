@@ -35,7 +35,6 @@ const config = {
   FRONTEND_ORIGINS: claims.azp,
   CLERK_ISSUER: claims.iss,
   CLERK_AUTHORIZED_PARTIES: claims.azp,
-  CLERK_WEBHOOK_SECRET: 'fixture',
   CLERK_JWT_KEY: publicKey.export({ type: 'spki', format: 'pem' }),
   CLERK_AUDIENCE: 'portal',
   DATABASE_URL: 'postgresql://localhost/fixture',
@@ -59,6 +58,7 @@ before(async () => {
     query: async (sql, params) => {
       if (sql.includes('FROM profiles WHERE clerk_user_id')) {
         const sub = params[0];
+        if (sub === 'user_new') return { rows: [] };
         return {
           rows: [
             {
@@ -69,6 +69,10 @@ before(async () => {
             },
           ],
         };
+      }
+      if (sql.includes('INSERT INTO profiles')) {
+        const [subject, email, name] = params;
+        return { rows: [{ id: person, clerk_user_id: subject, email, full_name: name, role: 'citizen' }] };
       }
       if (sql.includes('INSERT INTO security_audit_events')) {
         events.push(params);
@@ -248,7 +252,6 @@ test('Production environment contract', () => {
     'CLERK_ISSUER',
     'FRONTEND_ORIGINS',
     'CLERK_AUTHORIZED_PARTIES',
-    'CLERK_WEBHOOK_SECRET',
     'DATABASE_URL',
     'CLERK_JWT_KEY',
     'SUPABASE_SERVICE_ROLE_KEY',
@@ -335,4 +338,15 @@ test('Browser draft expiry, account switch, discard and sign out', async (t) => 
   storeDraft('b', { key: 'two' });
   clearDrafts();
   assert.deepEqual(Object.keys(tab), []);
+});
+
+test('first sign-in uses a verified session without any earlier profile delivery', async () => {
+  const token = jwt({ sub: 'user_new', email: 'new@example.test', name: 'New User' });
+  const response = await call('reports/sync-profile', token, 'POST', { fullName: 'Fallback' });
+  assert.equal(response.status, 200);
+  const { data } = await response.json();
+  assert.equal(data.clerk_user_id, 'user_new');
+  assert.equal(data.email, 'new@example.test');
+  assert.equal(data.full_name, 'New User');
+  assert.equal(data.role, 'citizen');
 });

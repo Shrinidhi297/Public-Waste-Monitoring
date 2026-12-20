@@ -15,8 +15,8 @@
 - **API Framework:** Express.js 5.x (Development & Fallback Backend)
 - **Serverless API Gateway:** Supabase Edge Functions (Deno runtime, TypeScript)
 - **Database:** Supabase PostgreSQL with SQL schema migrations
-- **Authentication & Identity:** Clerk (JWT bearer tokens, Webhook sync)
-- **Security & Middleware:** Helmet, CORS, standardwebhooks, parameterized SQL queries
+- **Authentication & Identity:** Clerk (JWT bearer tokens, sign-in sync)
+- **Security & Middleware:** Helmet, CORS, parameterized SQL queries
 
 ### Architecture Diagram
 ```
@@ -31,7 +31,7 @@
                             │
                ┌────────────┴────────────┐
                ▼                         ▼
-      [Authentication & RBAC]    [Clerk Webhook Listener]
+      [Authentication & RBAC]    [Profile Sync]
       - Clerk JWT validation     - Signature verification
       - DB user profile sync     - User sync to PostgreSQL
                │                         │
@@ -95,7 +95,6 @@ All endpoints adhere to a standardized JSON response envelope:
 3. **Driver Operations:** `GET /driver/dashboard`, `GET /driver/assignments/:id`, `POST /driver/collections`
 4. **Supervisor Operations:** `GET /verifications/pending`, `POST /verifications`
 5. **Admin Operations:** `POST /admin/assign-supervisor`, `DELETE /admin/assign-supervisor`, `GET /admin/users`
-6. **Webhooks:** `POST /clerk-webhook` (Listens to `user.created`, `user.updated`, `user.deleted`)
 
 ---
 
@@ -110,7 +109,6 @@ d:\Projects\Public-Waste-collection-Monitoring-System\
 │   │       ├── admin/             # Admin management functions
 │   │       ├── assignments/       # Collection assignments
 │   │       ├── categories/        # Category lookup
-│   │       ├── clerk-webhook/     # Clerk webhook listener & user sync
 │   │       ├── driver-dashboard/  # Driver assignments & metrics
 │   │       ├── reports/           # Report submission & queries
 │   │       ├── verification/      # Supervisor verification flows
@@ -147,7 +145,6 @@ Critical configuration keys (see `.env.example` for comprehensive list):
 - `SUPABASE_SERVICE_ROLE_KEY`: Privileged key for Edge Functions / DB operations
 - `CLERK_PUBLISHABLE_KEY`: Public Clerk key
 - `CLERK_SECRET_KEY`: Backend Clerk API secret key
-- `CLERK_WEBHOOK_SECRET`: Secret used to verify standardwebhooks from Clerk
 
 ---
 
@@ -169,6 +166,5 @@ Critical configuration keys (see `.env.example` for comprehensive list):
 
 1. **Database as Source of Truth for Roles:** While Clerk handles authentication, authorization and role checks MUST query or validate against the PostgreSQL `users` table.
 2. **Ward Isolation for Supervisors:** Supervisors cannot verify or alter collections outside their assigned wards in `supervisor_wards`.
-3. **Webhook Verification:** Clerk webhooks must always be verified using `svix` / `standardwebhooks` before mutating user records.
 4. **Idempotency & Safety:** Ensure database migrations are reversible or sequential, and SQL operations use parameterized inputs to prevent SQL injection.
 5. **Envelope Consistency:** Both Supabase Edge Functions and Express API must return responses matching the `{ status: "success" | "error", data?: ..., message?: ... }` contract.

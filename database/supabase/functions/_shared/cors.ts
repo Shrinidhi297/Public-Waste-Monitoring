@@ -42,7 +42,7 @@ export function buildCorsHeaders(
     Vary: 'Origin',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers':
-      'Content-Type, Authorization, x-client-info, apikey, svix-id, svix-timestamp, svix-signature',
+      'Content-Type, Authorization, x-client-info, apikey',
     'Access-Control-Max-Age': '86400',
   };
 

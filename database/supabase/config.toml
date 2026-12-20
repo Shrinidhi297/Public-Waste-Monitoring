@@ -1,5 +1,5 @@
 # Supabase configuration for Public Waste Collection Monitoring System Edge Functions
-# All functions verify Clerk JWTs or Svix webhook signatures programmatically,
+# All functions verify Clerk JWTs programmatically,
 # so Supabase gateway JWT verification is disabled.
 
 [functions.driver-assignment-details]
@@ -24,7 +24,4 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.admin]
-verify_jwt = false
-
-[functions.clerk-webhook]
 verify_jwt = false

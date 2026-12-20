@@ -17,7 +17,7 @@
 [![Three.js](https://img.shields.io/badge/3D%20WebGL-Three.js%20%2B%20R3F-000000?logo=threedotjs&logoColor=white)](https://threejs.org/)
 [![Express.js](https://img.shields.io/badge/Express-5.x-000000?logo=express&logoColor=white)](https://expressjs.com/)
 [![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL%20%2B%20Edge%20%2B%20Realtime-3ECF8E?logo=supabase&logoColor=white)](https://supabase.com/)
-[![Clerk](https://img.shields.io/badge/Auth-Clerk%20JWT%20%2B%20Svix-6C47FF?logo=clerk&logoColor=white)](https://clerk.com/)
+[![Clerk](https://img.shields.io/badge/Auth-Clerk%20JWT-6C47FF?logo=clerk&logoColor=white)](https://clerk.com/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ---
@@ -81,9 +81,8 @@ flowchart TD
         UI --> AUDIO
     end
 
-    subgraph AuthTier["Identity & Webhook Sync"]
+    subgraph AuthTier["Identity & Profile Sync"]
         CLERK["Clerk Auth Provider\n(JWT Bearer Sessions)"]
-        WEBHOOK["Clerk Svix Webhooks\n(user.created / updated / deleted)"]
     end
 
     subgraph GatewayTier["Dual API Gateway Tier"]
@@ -111,9 +110,6 @@ flowchart TD
     UI <-->|WebSocket Subscriptions| RT
     UI -->|Photo Proof Uploads| BUCKET
 
-    CLERK -->|Signed Event| WEBHOOK
-    WEBHOOK -->|POST /api/v1/webhooks/clerk| EXP
-    WEBHOOK -->|POST /clerk-webhook| EDGE
 
     EXP --> RATE --> JWT --> WARD --> PG
     EDGE --> RATE --> JWT --> WARD --> PG
@@ -133,7 +129,7 @@ Following architectural consolidation (database migration `015` / Supabase migra
 | **Citizen** (`citizen`) | `/`, `/report`, `/sign-in`, `/sign-up` | • Submits dustbin issues (Full, Overflowing, Damaged) with GPS coordinates, Leaflet map pinning, and photo uploads.<br>• Monitors personal submissions, status history, and community `Ward 1 Live` telemetry.<br>• Submits satisfaction feedback or reopens resolved issues if cleanup was incomplete. | Strict ownership for personal mutations (`reporter_id == profile.id`); public read access for reference wards and waste categories. |
 | **Admin** (`admin`) | `/`, `/report`, `/admin` *(legacy `/driver` & `/supervisor` redirect to `/admin`)* | • Full global municipal oversight across all wards (`Municipal Live` telemetry).<br>• Schedules collections, creates/starts/completes collection assignments, and uploads proof-of-work cleanup photos.<br>• Verifies, approves, or rejects proof photos with mandatory audit reasoning.<br>• Manages users, role elevations (`citizen` ↔ `admin`), account activation, wards, categories, fleet vehicles, SLA escalations, and CSV audit exports. | Global administrative clearance across all wards, endpoints, and operational queues (self-demotion protected). |
 
-> **Identity & Super-Admin Sync:** User authentication is managed by Clerk (`useAuthRole.tsx`). Role authority is persisted in PostgreSQL (`profiles.role`) and synchronized via Clerk metadata and Svix webhooks.
+> Clerk verifies sessions. Express syncs profiles on sign-in. PostgreSQL controls roles and suspensions. See [profile synchronization](docs/PHASE2.md#27-profile-synchronization).
 
 ### 3.2 Domain State Machines
 
@@ -179,7 +175,7 @@ stateDiagram-v2
 | **Backend API** | Node.js (`v20+`/`v22+`), Express `5.3.0`, Helmet `8.3.0`, CORS `2.8.6`, `dotenv` `18.0.8` | REST API routing, centralized error masking, security headers, CORS allowlisting, and serving `frontend/dist`. |
 | **Edge Functions** | Supabase Edge Functions (Deno / TypeScript) | Low-latency cloud-edge endpoints sharing common auth, CORS, DB, and ward authorization helpers. |
 | **Database & Realtime** | PostgreSQL 15, `pg` `8.23.1`, `@supabase/supabase-js` `2.118.0` | Relational persistence, advisory-locked migrations, Realtime Postgres Changes pub/sub, and Storage bucket (`waste-photos`). |
-| **Authentication** | `@clerk/clerk-react` `5.14.0`, `@clerk/backend` `3.25.0`, `standardwebhooks` `1.0.0` | JWT verification, login/signup UI widgets, and Svix webhook signature validation. |
+| **Authentication** | `@clerk/clerk-react` `5.14.0`, `@clerk/backend` `3.25.0` | JWT verification and sign-in profile sync. |
 | **Audio Feedback** | Browser Web Audio API (`frontend/src/lib/sound.ts`) | Multi-partial harmonic modal synthesis generating a resonant `"Dong"` bell chime without external MP3/WAV files. |
 | **Testing** | Native Node.js Test Runner (`node:test`, `node:assert`) | Zero-dependency unit, integration, security, database concurrency, and Edge function simulation tests. |
 
@@ -289,11 +285,10 @@ All Express endpoints are mounted under `/api/v1` and return standardized JSON e
 | **Analytics & Fleet** | `GET /api/v1/analytics/{overview,hotspots,ward-cleanliness,performance}` | Admin | Operational KPIs, geographic hotspots, cleanliness scores, and active personnel stats. |
 | **Vehicles & AI** | `GET /api/v1/vehicles/locations`, `GET .../capacity`, `POST .../location`, `.../geofence-check` | Admin | Live fleet GPS updates, payload capacity tracking, and ward geofence checks. |
 | **Routing & Media** | `POST /api/v1/routes/optimize`, `POST /api/v1/ai/classify-waste`, `POST /api/v1/uploads/presigned-url` | Authenticated / Admin | Route optimization, waste image classification, and direct media upload URLs. |
-| **Webhooks** | `POST /api/v1/webhooks/clerk` | Svix Signature | Synchronize Clerk user creation, updates, and soft deletions into PostgreSQL. |
 
 ### 7.2 Supabase Edge Functions (`supabase/functions/`)
 Edge microservices mirror backend capabilities in Deno/TypeScript:
-`admin`, `assignments`, `categories`, `clerk-webhook`, `driver-assignment-details`, `driver-dashboard`, `reports`, `verification`, and `wards` (powered by `_shared/auth.ts`, `_shared/cors.ts`, `_shared/db.ts`, `_shared/wardAuth.ts`, and `_shared/assignmentFormat.ts`).
+`admin`, `assignments`, `categories`, `driver-assignment-details`, `driver-dashboard`, `reports`, `verification`, and `wards` (powered by `_shared/auth.ts`, `_shared/cors.ts`, `_shared/db.ts`, `_shared/wardAuth.ts`, and `_shared/assignmentFormat.ts`).
 
 ---
 
@@ -301,8 +296,8 @@ Edge microservices mirror backend capabilities in Deno/TypeScript:
 
 - **Authoritative Database RBAC:** Roles and `is_active` checks are verified directly from PostgreSQL (`profiles`) rather than trusting client-supplied headers in production.
 - **SPA Hosting & Security Headers (`src/app.js`):** Express serves static assets and client-side SPA routes from `frontend/dist` for HTML requests while keeping unmatched `/api/*` and non-HTML routes returning structured `404` JSON responses. Uses `helmet` security headers configured to permit Clerk, Supabase, Google Fonts, and map tiles.
-- **Sliding-Window Rate Limiting (`src/middlewares/rateLimiter.js`):** 300 req/min general API limiter, 30 req/min mutation limiter, and 120 req/min webhook limiter.
-- **Log Sanitization (`sanitizeLogMessage`):** Automatically redacts `postgres://` passwords, Clerk keys (`sk_live_`, `sk_test_`, `pk_live_`, `pk_test_`), and Svix webhook secrets (`whsec_`) before logging.
+- **Sliding-Window Rate Limiting (`src/middlewares/rateLimiter.js`):** 300 req/min general API limiter, 30 req/min mutation limiter.
+- **Log Sanitization (`sanitizeLogMessage`):** Automatically redacts `postgres://` passwords, Clerk keys (`sk_live_`, `sk_test_`, `pk_live_`, `pk_test_`), and legacy signing secrets (`whsec_`) before logging.
 - **Advisory-Locked Checksummed Migrations (`bin/migrate.js`):** Prevents concurrent migration races with PostgreSQL session advisory locks and verifies SHA-256 file checksums.
 - **Automated SLA Escalation Job (`bin/sla-escalation-job.js`):** Scans unresolved overdue reports past `sla_deadline`, flags them as escalated, and notifies active admins.
 - **Graceful Shutdown (`src/shutdown.js`):** Traps `SIGTERM` / `SIGINT`, drains inflight HTTP requests, and cleanly closes PostgreSQL connection pools.
@@ -323,10 +318,10 @@ Edge microservices mirror backend capabilities in Deno/TypeScript:
    PORT=5000
    DATABASE_URL=postgresql://postgres:PASSWORD@aws-0-region.pooler.supabase.com:5432/postgres?sslmode=require
    SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
-   SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
+   SUPABASE_SERVICE_ROLE_KEY=YOUR_SERVER_ONLY_KEY
+   SUPABASE_STORAGE_BUCKET=waste-photos
    CLERK_PUBLISHABLE_KEY=pk_test_...
    CLERK_SECRET_KEY=sk_test_...
-   CLERK_WEBHOOK_SECRET=whsec_...
    FRONTEND_ORIGINS=http://localhost:5173,http://localhost:3000,http://localhost:5000
    ```
 2. **Frontend `frontend/.env`**:
@@ -406,7 +401,7 @@ Public-Waste-collection-Monitoring-System1/
 ├── migrations/                     # Primary advisory-locked SQL migrations (001 through 015)
 ├── src/                            # Express 5 REST API & SPA host
 │   ├── config/                     # database.js (PostgreSQL pool + in-memory dev fallback)
-│   ├── controllers/                # admin, ai, analytics, assignments, categories, driver, notifications, reports, routing, uploads, vehicles, verification, wards, webhooks
+│   ├── controllers/                # admin, ai, analytics, assignments, categories, driver, notifications, reports, routing, uploads, vehicles, verification, wards
 │   ├── middlewares/                # auth.js, rateLimiter.js
 │   ├── routes/                     # Modular Express routers
 │   ├── services/                   # duplicateDetection.js, notifications.js, wardAuthorization.js
@@ -414,7 +409,7 @@ Public-Waste-collection-Monitoring-System1/
 │   ├── server.js                   # HTTP server entry point
 │   └── shutdown.js                 # Graceful POSIX signal shutdown handler
 ├── supabase/
-│   ├── functions/                  # Deno Edge Functions (admin, assignments, categories, clerk-webhook, driver-*, reports, verification, wards, _shared)
+│   ├── functions/                  # Deno Edge Functions (admin, assignments, categories, driver-*, reports, verification, wards, _shared)
 │   ├── migrations/                 # 20261125000000_remove_driver_and_supervisor_roles.sql
 │   └── schema_and_seed.sql         # Private bucket setup after root migrations
 ├── tests/                          # 75+ automated test suites (unit, integration, edge)

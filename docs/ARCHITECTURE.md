@@ -30,7 +30,6 @@ flowchart TD
 
     subgraph Identity["Identity & Authentication Layer"]
         CK[Clerk Auth Platform]
-        WH[Clerk Webhooks / Svix]
     end
 
     subgraph Gateway["API Gateway Layer"]
@@ -58,9 +57,6 @@ flowchart TD
     CA -.->|Fallback Requests| EX
     MA -.->|Fallback Requests| EX
 
-    CK -->|Webhook Events: user.created, user.updated| WH
-    WH -->|Signed Event POST| EF
-    WH -.->|Signed Event POST| EX
 
     EF --> AUTH_MW
     EX --> AUTH_MW
@@ -94,7 +90,6 @@ All functions run on the Deno runtime with isolated boundaries and shared securi
 - `verification/`: Supervisor approval/rejection pipeline for completed collections.
 - `admin/`: Supervisor-to-ward assignments, unassignments, and audit inspections.
 - `wards/` & `categories/`: Public reference data APIs.
-- `clerk-webhook/`: Svix-verified webhook handler for automatic user profile synchronization.
 
 ### 3.3. Express 5 Backend (`src/`)
 - Serves as the self-contained development and failover application server.

@@ -333,7 +333,7 @@ Following the thorough audit, all identified gaps have been implemented in prior
 
 #### 33. Rate Limiting and Abuse Prevention
 - **Status:** **Implemented**
-- **Evidence:** `src/middlewares/rateLimiter.js`, `src/app.js` (global API limit: 300 req/min, report mutations: 30 req/min, webhooks: 120 req/min), `tests/securityHardening.test.js`.
+- **Evidence:** `src/middlewares/rateLimiter.js`, `src/app.js` (global API limit: 300 req/min, report mutations: 30 req/min), `tests/securityHardening.test.js`.
 - **Frontend Functionality Supported:** Protection against denial of service, spam report submissions, and brute-force attempts.
 - **Missing Requirements:** None.
 - **Security & Integrity:** In-memory sliding window rate limiter returns standard HTTP 429 when limits exceeded.

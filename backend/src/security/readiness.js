@@ -3,7 +3,6 @@ export function checkConfiguration(env = process.env) {
   for (const key of [
     'CLERK_ISSUER',
     'CLERK_AUTHORIZED_PARTIES',
-    'CLERK_WEBHOOK_SECRET',
     'FRONTEND_ORIGINS',
     'DATABASE_URL',
     'SUPABASE_URL',

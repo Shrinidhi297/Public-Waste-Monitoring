@@ -49,7 +49,6 @@ Configure the following environment variables in the Render Dashboard (**Environ
 | `FRONTEND_ORIGINS` | Yes | `https://waste-monitoring.vercel.app,http://localhost:5173` | Comma-separated list of allowed frontend origins for CORS. |
 | `CLERK_PUBLISHABLE_KEY` | Yes | `pk_live_...` | Clerk production publishable key for JWT verification. |
 | `CLERK_SECRET_KEY` | Yes | `sk_live_...` | Clerk production secret key for backend API client and token validation. |
-| `CLERK_WEBHOOK_SECRET` | Yes | `whsec_...` | Svix webhook secret configured in Clerk Dashboard for user sync events. |
 | `SHUTDOWN_TIMEOUT_MS` | Optional | `10000` | Grace period in milliseconds for draining inflight requests and DB pool before termination. |
 
 ---
@@ -83,7 +82,6 @@ The system has been completely migrated to modular, Deno-compatible Supabase Edg
 | `wards` | `supabase/functions/wards/index.ts` | Wards reference data listing & details | `GET` | Public reference |
 | `categories` | `supabase/functions/categories/index.ts` | Active waste categories reference data | `GET` | Public reference |
 | `admin` | `supabase/functions/admin/index.ts` | Supervisor-to-ward assignments & atomic audit tracking | `GET`, `POST`, `DELETE` | Admin only |
-| `clerk-webhook` | `supabase/functions/clerk-webhook/index.ts` | User lifecycle profile sync (`user.created`, `user.updated`, `user.deleted`) | `POST` | Svix signature verified |
 
 ---
 
@@ -100,7 +98,6 @@ npx supabase secrets set \
   DATABASE_URL="postgres://postgres:[YOUR-DB-PASSWORD]@db.hcvvkufstsecrklodobo.supabase.co:5432/postgres?sslmode=require" \
   FRONTEND_ORIGINS="https://waste-monitoring.vercel.app,http://localhost:5173" \
   CLERK_SECRET_KEY="sk_live_..." \
-  CLERK_WEBHOOK_SECRET="whsec_..." \
   NODE_ENV="production"
 ```
 
@@ -128,9 +125,8 @@ npx supabase functions deploy driver-assignment-details --no-verify-jwt
 npx supabase functions deploy assignments --no-verify-jwt
 npx supabase functions deploy verification --no-verify-jwt
 
-# Step 5: Deploy Administration & Webhooks
+# Step 5: Deploy Administration
 npx supabase functions deploy admin --no-verify-jwt
-npx supabase functions deploy clerk-webhook --no-verify-jwt
 ```
 
 > **Why `--no-verify-jwt`?**
@@ -138,20 +134,9 @@ npx supabase functions deploy clerk-webhook --no-verify-jwt
 
 ---
 
-### 4. Clerk Webhook Configuration for Edge Functions
+### 4. Profile synchronization
 
-1. Navigate to **Clerk Dashboard** > **Webhooks** > **Add Endpoint**.
-2. Set the **Endpoint URL** to:
-   ```
-   https://hcvvkufstsecrklodobo.supabase.co/functions/v1/clerk-webhook
-   ```
-3. Subscribe to the events:
-   - `user.created`
-   - `user.updated`
-   - `user.deleted`
-4. Copy the generated signing secret (`whsec_...`) and configure it via `npx supabase secrets set CLERK_WEBHOOK_SECRET="whsec_..."`.
-
----
+Use the Express sign-in flow described in [Phase 2](PHASE2.md#27-profile-synchronization). Retire any previously deployed Clerk event subscriptions and Edge writers at cutover.
 
 ### 5. Post-Deployment Smoke Tests
 

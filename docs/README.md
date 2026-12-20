@@ -46,7 +46,7 @@ Built around **Node.js, Express, Supabase, PostgreSQL, and Clerk authentication*
 - PostgreSQL-backed user profiles and role information.
 - Ward-level access restrictions.
 - Input validation and controlled status transitions.
-- Webhook signature verification for Clerk events.
+- Session verification at sign-in.
 - Database constraints and relationships to protect data integrity.
 
 ## System Architecture
@@ -62,7 +62,7 @@ flowchart TD
     D --> F[Authorization and Business Logic]
     E --> F
     F --> G[Supabase PostgreSQL]
-    H[Clerk Webhooks] --> I[Signature Verification]
+    H[Clerk Sign-In] --> I[Session Verification]
     I --> J[User Profile Synchronization]
     J --> G
 ```
@@ -106,7 +106,6 @@ The backend includes the following reported API modules.
 | `assignments` | Collection assignment operations |
 | `verification` | Supervisor verification workflow |
 | `admin` | Administrative operations and assignments |
-| `clerk-webhook` | Clerk event and profile synchronization |
 
 Exact routes, request schemas, and response formats should be documented from the current implementation rather than inferred from module names.
 
@@ -152,7 +151,7 @@ The backend is designed around role-based permissions for:
 
 The backend must independently validate requests and enforce resource ownership. A role or user identifier supplied by a client must not, by itself, grant access.
 
-Clerk webhook events should be validated using their signatures before processing. Sensitive credentials must remain in environment variables or the relevant secret-management system and must never be committed to Git.
+Sensitive credentials must remain in environment variables or the relevant secret-management system and must never be committed to Git.
 
 ## Getting Started
 
@@ -194,7 +193,6 @@ Variable names reported by the project include:
 
 ```dotenv
 CLERK_SECRET_KEY=
-CLERK_WEBHOOK_SECRET=
 CLERK_PUBLISHABLE_KEY=
 DATABASE_URL=
 FRONTEND_ORIGINS=
@@ -206,7 +204,6 @@ These names must be checked against the current code and deployment environment 
 **Important security notes**
 - Never commit `.env` files or real credentials.
 - Use separate development and production credentials.
-- Keep the webhook signing secret private.
 - Configure CORS for explicitly trusted origins in production.
 - Do not expose privileged database credentials to clients.
 
@@ -255,7 +252,7 @@ The project includes backend and Edge Function tests intended to cover areas suc
 - Authentication and authorization.
 - Role-based access restrictions.
 - Report ownership and assignment access.
-- Clerk webhook verification and profile synchronization.
+- Session verification and profile synchronization.
 - Database-related business rules.
 - Regression prevention for existing functionality.
 
@@ -322,7 +319,7 @@ The project follows these development priorities:
 
 The project has reported implementations for API modules, Clerk authentication, PostgreSQL-backed role management, database migrations, and backend/Edge Function tests.
 
-Before marking the project production-ready, verify the current GitHub Actions status, deployed Edge Functions, database migration state, webhook configuration, and any required evidence-storage integration.
+Before marking the project production-ready, verify the current GitHub Actions status, deployed Edge Functions, database migration state, and any required evidence-storage integration.
 
 ## Future Improvements
 

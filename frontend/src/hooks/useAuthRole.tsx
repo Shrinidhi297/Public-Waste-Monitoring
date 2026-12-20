@@ -57,7 +57,7 @@ export function AuthRoleProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('portal-revoked', revoke);
     if (user && sessionId)
       api
-        .connect(() => currentToken.current(), user.fullName || 'Citizen')
+        .connect(() => currentToken.current(), user.fullName || '')
         .then((p) => {
           if (active) {
             expected = p;
@@ -76,7 +76,7 @@ export function AuthRoleProvider({ children }: { children: React.ReactNode }) {
       api.disconnect();
       window.removeEventListener('portal-status', update);
     };
-  }, [sessionId, user?.id, retry, isLoaded]);
+  }, [sessionId, user?.id, user?.fullName, user?.primaryEmailAddress?.emailAddress, retry, isLoaded]);
   if (failure)
     return (
       <div className="p-8 text-center" role="alert">
