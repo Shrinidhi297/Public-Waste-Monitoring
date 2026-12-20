@@ -1,3 +1,4 @@
+import { ReportCamera } from '../components/ReportCamera';
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useReports } from '../hooks/useReports';
@@ -72,6 +73,16 @@ export function CitizenReport() {
   const [description, setDescription] = useState('');
   const [photoUrl, setPhotoUrl] = useState(SAMPLE_PHOTOS[0].url);
 
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [capture, setCapture] = useState<File>();
+  const [preview, setPreview] = useState('');
+  useEffect(() => {
+    if (!capture) return;
+    const url = URL.createObjectURL(capture);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [capture]);
+
   const [showMap, setShowMap] = useState(false);
   const [locating, setLocating] = useState(false);
   const [locationStatus, setLocationStatus] = useState<string | null>(null);
@@ -86,6 +97,7 @@ export function CitizenReport() {
     setUploadingPhoto(true);
     try {
       const publicUrl = await api.uploadPhotoFile(file);
+      setCapture(undefined);
       setPhotoUrl(publicUrl);
     } finally {
       setUploadingPhoto(false);
@@ -150,23 +162,30 @@ export function CitizenReport() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (cameraOpen || submitting || uploadingPhoto) return;
     setSubmitting(true);
 
     const issueConfig = ISSUE_TYPES.find((i) => i.id === selectedIssue) || ISSUE_TYPES[0];
     const finalDescription = description.trim() || `${issueConfig.label}: ${issueConfig.desc} at ${address}`;
 
     try {
+      const reportPhoto = capture ? await api.uploadPhotoFile(capture) : photoUrl;
+      if (capture && reportPhoto.startsWith('blob:')) {
+        URL.revokeObjectURL(reportPhoto);
+        throw new Error('Camera photo upload failed. Your photo is still attached. Please retry.');
+      }
       await createReport({
         category_id: categories[0]?.id || 'cat-01',
         latitude,
         longitude,
         address_description: address,
         description: finalDescription,
-        photo_url: photoUrl,
+        photo_url: reportPhoto,
         priority: issueConfig.priority,
         reporter_id: userId,
       });
 
+      setCapture(undefined);
       setDescription('');
       playDongSound();
       setToastMessage(PREDEFINED_MESSAGES.reportSubmitted);
@@ -358,6 +377,33 @@ export function CitizenReport() {
                 Step 3: Photo & Details (Optional)
               </label>
 
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  disabled={submitting || uploadingPhoto}
+                  onClick={() => setCameraOpen(true)}
+                  className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-accent bg-accent/10 px-4 text-sm font-bold text-ink hover:bg-accent/20 disabled:opacity-50"
+                >
+                  <Camera size={18} />
+                  {capture ? 'Retake photo' : 'Take photo'}
+                </button>
+                {capture && (
+                  <button type="button" disabled={submitting} className="min-h-11 text-xs underline"
+                    onClick={() => setCapture(undefined)}>
+                    Remove camera photo
+                  </button>
+                )}
+              </div>
+              {cameraOpen && (
+                <ReportCamera
+                  onCancel={() => setCameraOpen(false)}
+                  onCapture={(file) => {
+                    setCapture(file);
+                    setCameraOpen(false);
+                  }}
+                />
+              )}
+
               {/* Sample Photo selector */}
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
@@ -370,7 +416,7 @@ export function CitizenReport() {
                       accept="image/*"
                       className="hidden"
                       onChange={handleCustomPhotoUpload}
-                      disabled={uploadingPhoto}
+                      disabled={uploadingPhoto || submitting}
                     />
                   </label>
                 </div>
@@ -379,9 +425,10 @@ export function CitizenReport() {
                     <button
                       type="button"
                       key={idx}
-                      onClick={() => setPhotoUrl(photo.url)}
+                      disabled={submitting || uploadingPhoto}
+                      onClick={() => { setCapture(undefined); setPhotoUrl(photo.url); }}
                       className={`text-xs px-3 py-2 sm:py-1.5 rounded-xl border transition-all cursor-pointer ${
-                        photoUrl === photo.url
+                        !capture && photoUrl === photo.url
                           ? 'border-accent bg-accent/20 text-accent font-bold'
                           : 'border-line bg-glass text-muted hover:text-ink'
                       }`}
@@ -393,9 +440,9 @@ export function CitizenReport() {
               </div>
 
               {/* Photo preview */}
-              {photoUrl && (
+              {(capture ? preview : photoUrl) && (
                 <div className="relative w-full h-36 rounded-2xl overflow-hidden border border-line bg-bg/50">
-                  <img src={photoUrl} alt="Dustbin Preview" className="w-full h-full object-cover" />
+                  <img src={capture ? preview : photoUrl} alt="Dustbin Preview" className={capture ? "w-full h-full object-contain" : "w-full h-full object-cover"} />
                   <span className="absolute bottom-2 right-2 px-2.5 py-1 rounded-lg bg-bg/85 backdrop-blur-md text-[10px] font-mono text-ink">
                     Photo attached
                   </span>
@@ -417,7 +464,7 @@ export function CitizenReport() {
             {/* Submit Button */}
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || uploadingPhoto || cameraOpen}
               className="w-full py-3.5 min-h-[48px] px-6 rounded-2xl font-headline font-bold text-sm bg-accent hover:bg-accent/90 text-bg shadow-lg hover:shadow-[0_0_25px_rgba(20,184,138,0.4)] transition-all cursor-pointer flex items-center justify-center gap-2"
             >
               {submitting ? (
